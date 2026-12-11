@@ -1,0 +1,498 @@
+/* The talk page's one look: Datasheet Mono, light (Atin, Dec 2, 11:28 PM: "Datasheet"). Ported from the research
+   seat's prototype (look-datasheet.css). The two @font-face sources are filled in at render time with the subset
+   JetBrains Mono in this folder (OFL.txt), so a page is one file that asks nothing of any other site. */
+
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-style: normal; font-display: swap;
+  src: url("{{MONO_400}}") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; font-style: normal; font-display: swap;
+  src: url("{{MONO_500}}") format("woff2"); }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
+body { margin: 0; }
+h1, h2, h3, p, ol, ul, dl, dd, figure, blockquote { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+a { color: inherit; }
+[id] { scroll-margin-top: 1.2rem; }
+
+
+html[data-look="datasheet"] {
+  --surface: #FFFFFF; --field: #F7F7F8; --chip: #F2F2F4;
+  --edge: #111214; --rule: #111214; --rule-soft: #D3D4D8;
+  --ink: #111214; --text: #111214; --dim: rgba(17, 18, 20, .5);
+  --inv-bg: #111214; --inv-fg: #FFFFFF;
+  --accent: #FF4F1F;
+  --grotesk: -apple-system, "SF Pro Text", Inter, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --cg: 5px;                                    /* the gap between strip cells */
+  --bk-len: 6px; --bk-w: 1.5px; --bk-o: 3px;    /* bracket arm, stroke, distance outside the box */
+  background: var(--surface);
+  color-scheme: light;
+}
+html[data-look="datasheet"] body {
+  background: var(--surface); color: var(--text);
+  font: 400 1.0625rem/1.55 var(--grotesk);
+  font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+html[data-look="datasheet"] .page,
+html[data-look="datasheet"] .page *,
+html[data-look="datasheet"] .page *::before,
+html[data-look="datasheet"] .page *::after { border-radius: 0; }
+html[data-look="datasheet"] .page { max-width: 46rem; margin: 0 auto; padding: 0 1.5rem 3rem; overflow-wrap: break-word; }
+html[data-look="datasheet"] .page ::selection { background: var(--ink); color: var(--inv-fg); }
+html[data-look="datasheet"] .page a {
+  color: var(--ink);
+  text-decoration-line: underline; text-decoration-style: solid; text-decoration-thickness: 1px;
+  text-decoration-color: var(--ink); text-underline-offset: .2em;
+}
+html[data-look="datasheet"] .page a:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 3px; }
+
+/* masthead: the title block. Placard, title, speaker, then a ruled row of label-over-value cells. */
+html[data-look="datasheet"] .mast { padding-top: 2.5rem; }
+html[data-look="datasheet"] .eyebrow {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5em; row-gap: .125rem;
+  padding-top: .5rem; border-top: 1px solid var(--rule);
+  font: 500 .6875rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+html[data-look="datasheet"] .eyebrow .mark { display: none; }
+html[data-look="datasheet"] .eyebrow .sep { font-size: 0; }
+html[data-look="datasheet"] .eyebrow .sep::before { content: "/"; font-size: .6875rem; }
+html[data-look="datasheet"] .title {
+  margin: 1rem 0 .875rem;
+  font-family: var(--grotesk); font-weight: 600; font-size: clamp(1.75rem, 1.15rem + 2.6vw, 2.5rem);
+  line-height: 1.12; letter-spacing: -.02em; text-wrap: balance;
+}
+html[data-look="datasheet"] .who { display: block; }
+html[data-look="datasheet"] .who .name { display: block; font-size: 1.25rem; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; }
+html[data-look="datasheet"] .whonote { display: block; margin-top: .25rem; font-size: 1rem; line-height: 1.5; max-width: 38rem; }
+html[data-look="datasheet"] .facts {
+  display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1.5fr); grid-auto-columns: minmax(0, 1fr);
+  margin-top: 1.5rem; border: 1px solid var(--edge);
+}
+html[data-look="datasheet"] .facts li {
+  min-width: 0; display: flex; flex-direction: column; gap: .3125rem;
+  padding: .5rem .625rem .5625rem; border-left: 1px solid var(--edge);
+}
+html[data-look="datasheet"] .facts li:first-child { border-left: 0; }
+html[data-look="datasheet"] .facts .k { font: 500 .625rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+html[data-look="datasheet"] .facts .v { font: 500 .8125rem/1.3 var(--mono); letter-spacing: .02em; text-transform: uppercase; overflow-wrap: anywhere; }
+html[data-look="datasheet"] .specimen {
+  margin-top: 1rem; padding: 0 .75rem .75rem; border: 1px solid var(--edge); background: var(--field);
+  font-size: 1rem; line-height: 1.5;
+}
+html[data-look="datasheet"] .specimen .sk {
+  display: block; margin: 0 -.75rem .5rem; padding: .4375rem .75rem .375rem; border-bottom: 1px solid var(--rule-soft);
+  background: var(--surface);
+  font: 500 .65625rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+
+/* sections: each head is a zone label, a square with the number, the name in mono caps, a rule to the edge */
+html[data-look="datasheet"] .sec { padding-top: 2.75rem; }
+html[data-look="datasheet"] .sec.five { padding-top: 2rem; }
+html[data-look="datasheet"] .shead {
+  display: flex; align-items: center; gap: .625rem; margin-bottom: 1rem;
+  font: 500 .75rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+html[data-look="datasheet"] .shead::after { content: ""; flex: 1 0 1.5rem; height: 1px; background: var(--rule); }
+html[data-look="datasheet"] .snum {
+  flex: none; display: grid; place-items: center; min-width: 1.5rem; height: 1.5rem; padding: 0 .1875rem;
+  border: 1px solid var(--edge); font: 500 .6875rem/1 var(--mono); letter-spacing: 0;
+}
+html[data-look="datasheet"] .sname { min-width: 0; overflow-wrap: anywhere; }
+html[data-look="datasheet"] .note { margin: -.25rem 0 1rem; font-size: 1rem; line-height: 1.5; max-width: 40rem; }
+
+/* 1. five lines: a ruled table with a mono index column */
+html[data-look="datasheet"] .fivelist { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+html[data-look="datasheet"] .fivelist li {
+  display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); align-items: baseline; padding: .75rem 0;
+}
+html[data-look="datasheet"] .fivelist li + li { border-top: 1px solid var(--rule-soft); }
+html[data-look="datasheet"] .fivelist .n { font: 500 .75rem/1 var(--mono); letter-spacing: .06em; }
+html[data-look="datasheet"] .fivelist .n::before { content: "0"; }
+html[data-look="datasheet"] .fivelist .t { font-size: 1.1875rem; line-height: 1.45; letter-spacing: -.005em; }
+
+/* 2. the shape: a meter of cells, pins as callouts above it, then the mark key and a ruled legend */
+html[data-look="datasheet"] .stripwrap { position: relative; }
+html[data-look="datasheet"] .marks { position: relative; height: 1.75rem; }
+html[data-look="datasheet"] .pin {
+  position: absolute; top: 0; bottom: 0; z-index: 2; width: 18px; margin-left: -9px;
+  display: flex; flex-direction: column; align-items: center;
+}
+html[data-look="datasheet"] .page .pin { text-decoration: none; }
+html[data-look="datasheet"] .pin span {
+  position: relative; flex: none; display: grid; place-items: center; width: 18px; height: 18px;
+  background: var(--ink); color: var(--inv-fg); font: 500 .625rem/1 var(--mono); letter-spacing: 0;
+}
+html[data-look="datasheet"] .pin::after { content: ""; flex: 1 1 auto; width: 1px; background: var(--ink); }
+html[data-look="datasheet"] .alive {
+  position: absolute; bottom: 3px; width: 8px; height: 9px; margin-left: -4px;
+  background:
+    linear-gradient(var(--ink), var(--ink)) 0 100% / 2px 4px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 3px 100% / 2px 9px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 6px 100% / 2px 6px no-repeat;
+}
+html[data-look="datasheet"] .strip { display: flex; height: 2.5rem; }
+html[data-look="datasheet"] .seg {
+  position: relative; isolation: isolate; flex: 1 1 0; min-width: 0; padding: 0; color: var(--ink);
+}
+html[data-look="datasheet"] .page .seg { text-decoration: none; }
+html[data-look="datasheet"] .seg::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; right: var(--cg); z-index: -1;
+  border: 1px solid var(--edge); background: var(--surface);
+}
+html[data-look="datasheet"] .seg:last-child::before { right: 0; }
+html[data-look="datasheet"] .seg.qa::before {
+  background: repeating-linear-gradient(135deg, var(--ink) 0 1px, transparent 1px 6px), var(--surface);
+}
+html[data-look="datasheet"] .seg.gap::before { border-style: dashed; background: transparent; }
+html[data-look="datasheet"] .seg .segn {
+  position: absolute; left: 4px; bottom: 4px; max-width: calc(100% - var(--cg) - 8px); overflow: hidden;
+  padding: 1px 2px; background: var(--surface); white-space: nowrap;
+  font: 500 .625rem/1 var(--mono); letter-spacing: .06em;
+}
+html[data-look="datasheet"] .seg:last-child .segn { max-width: calc(100% - 8px); }
+html[data-look="datasheet"] .seg.gap .segn { color: var(--dim); }
+html[data-look="datasheet"] .seg:active .segn { opacity: .55; }
+html[data-look="datasheet"] .ends {
+  display: flex; justify-content: space-between; gap: 1rem; margin-top: .375rem;
+  font: 500 .65625rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+html[data-look="datasheet"] .key {
+  display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: 1rem 0 .875rem;
+  font: 500 .65625rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+html[data-look="datasheet"] .key span { display: inline-flex; align-items: center; gap: .5rem; }
+html[data-look="datasheet"] .key span::before { content: ""; flex: none; }
+html[data-look="datasheet"] .key-pin::before { width: 10px; height: 10px; background: var(--ink); }
+html[data-look="datasheet"] .key-alive::before {
+  width: 8px; height: 9px;
+  background:
+    linear-gradient(var(--ink), var(--ink)) 0 100% / 2px 4px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 3px 100% / 2px 9px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 6px 100% / 2px 6px no-repeat;
+}
+html[data-look="datasheet"] .key-qa::before {
+  width: 18px; height: 10px; border: 1px solid var(--edge);
+  background: repeating-linear-gradient(135deg, var(--ink) 0 1px, transparent 1px 4px), var(--surface);
+}
+html[data-look="datasheet"] .key-gap::before { width: 18px; height: 10px; border: 1px dashed var(--edge); }
+html[data-look="datasheet"] .legend { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+html[data-look="datasheet"] .legend li {
+  display: grid; grid-template-columns: 1.375rem 4.5rem minmax(0, 1fr) auto; column-gap: .75rem;
+  align-items: baseline; padding: .5rem 0;
+}
+html[data-look="datasheet"] .legend li + li { border-top: 1px solid var(--rule-soft); }
+html[data-look="datasheet"] .legend .ln {
+  display: grid; place-items: center; width: 1.375rem; height: 1.375rem; border: 1px solid var(--edge);
+  font: 500 .65625rem/1 var(--mono); letter-spacing: 0;
+}
+html[data-look="datasheet"] .legend li.gap .ln { border-style: dashed; color: var(--dim); }
+html[data-look="datasheet"] .legend li:target .ln { background: var(--inv-bg); color: var(--inv-fg); border-style: solid; border-color: var(--inv-bg); }
+html[data-look="datasheet"] .legend .lt,
+html[data-look="datasheet"] .legend .ld { font: 500 .65625rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+html[data-look="datasheet"] .legend .ld { text-align: right; }
+html[data-look="datasheet"] .legend .ll { font-size: 1rem; line-height: 1.4; min-width: 0; }
+html[data-look="datasheet"] .legend li.gap .ll,
+html[data-look="datasheet"] .legend li.gap .lt,
+html[data-look="datasheet"] .legend li.gap .ld { color: var(--dim); }
+
+/* 3. claims: ruled rows, a mono tag, the time right-aligned */
+html[data-look="datasheet"] .claim { padding: 1rem 0 1.25rem; border-top: 1px solid var(--rule-soft); }
+html[data-look="datasheet"] .claim:first-of-type { border-top-color: var(--rule); }
+html[data-look="datasheet"] .claim:last-of-type { border-bottom: 1px solid var(--rule); }
+html[data-look="datasheet"] .cmeta { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .625rem; }
+html[data-look="datasheet"] .cn {
+  display: inline-block; padding: .25rem .4375rem; border: 1px solid var(--edge);
+  font: 500 .65625rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
+}
+html[data-look="datasheet"] .claim:target .cn { background: var(--inv-bg); color: var(--inv-fg); }
+html[data-look="datasheet"] .stamp { font: 500 .65625rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+html[data-look="datasheet"] a.stamp { position: relative; display: inline-block; }
+html[data-look="datasheet"] .claim h3 { margin-bottom: .5rem; font-size: 1.3125rem; line-height: 1.3; font-weight: 600; letter-spacing: -.012em; text-wrap: balance; }
+html[data-look="datasheet"] .cbody { font-size: 1.0625rem; line-height: 1.55; max-width: 40rem; overflow-wrap: anywhere; }
+
+/* 4. lines as heard: set large in grotesk, a mono tag, the time */
+html[data-look="datasheet"] .line { padding: 1rem 0 1.125rem; border-top: 1px solid var(--rule-soft); }
+html[data-look="datasheet"] .line:first-of-type { border-top-color: var(--rule); }
+html[data-look="datasheet"] .line:last-of-type { border-bottom: 1px solid var(--rule); }
+html[data-look="datasheet"] .line blockquote { font-size: 1.5rem; line-height: 1.3; font-weight: 500; letter-spacing: -.015em; text-wrap: pretty; }
+html[data-look="datasheet"] .line figcaption { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: .75rem; }
+html[data-look="datasheet"] .asheard {
+  display: inline-block; padding: .25rem .4375rem; border: 1px solid var(--edge);
+  font: 500 .65625rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
+}
+
+/* 5. words: a two-column spec table */
+html[data-look="datasheet"] .wordlist { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+html[data-look="datasheet"] .word {
+  display: grid; grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr); column-gap: 1.25rem; row-gap: .25rem;
+  align-items: baseline; padding: .75rem 0;
+}
+html[data-look="datasheet"] .word + .word { border-top: 1px solid var(--rule-soft); }
+html[data-look="datasheet"] .word dt { min-width: 0; font: 500 .75rem/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase; overflow-wrap: anywhere; }
+html[data-look="datasheet"] .word dd { min-width: 0; font-size: 1.0625rem; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* 6. the room: ruled cards, a header band of label and time */
+html[data-look="datasheet"] ol.qa { display: grid; gap: .75rem; }
+html[data-look="datasheet"] ol.qa > li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline;
+  padding: 0 1rem 1rem; border: 1px solid var(--edge); background: var(--surface);
+}
+html[data-look="datasheet"] ol.qa .q { display: contents; }
+html[data-look="datasheet"] ol.qa .qk {
+  grid-column: 1; grid-row: 1; padding: .625rem 0; border-bottom: 1px solid var(--rule-soft);
+  font: 500 .65625rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+html[data-look="datasheet"] ol.qa > li > .stamp {
+  grid-column: 2; grid-row: 1; padding: .625rem 0 .625rem 1rem; border-bottom: 1px solid var(--rule-soft); text-align: right;
+}
+html[data-look="datasheet"] ol.qa .qt { grid-column: 1 / -1; grid-row: 2; display: block; margin-top: .75rem; font-size: 1.125rem; line-height: 1.4; font-weight: 500; letter-spacing: -.005em; }
+html[data-look="datasheet"] ol.qa .a { grid-column: 1 / -1; grid-row: 3; margin-top: .5rem; font-size: 1.0625rem; line-height: 1.55; overflow-wrap: anywhere; }
+
+/* 7. the agents: a 1 px outline against a 2 px outline, never a coloured edge */
+html[data-look="datasheet"] .agentgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+html[data-look="datasheet"] .agent { min-width: 0; padding: 0 1rem 1rem; border: 1px solid var(--edge); background: var(--surface); }
+html[data-look="datasheet"] .agent.phosphor { border-width: 2px; padding: 0 calc(1rem - 1px) calc(1rem - 1px); }
+html[data-look="datasheet"] .agent.gregorovich { border-width: 1px; }
+html[data-look="datasheet"] .aname { padding-top: .75rem; font: 500 .75rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+html[data-look="datasheet"] .agent.phosphor .aname { padding-top: calc(.75rem - 1px); }
+html[data-look="datasheet"] .akind {
+  margin: .25rem 0 .75rem; padding-bottom: .625rem; border-bottom: 1px solid var(--rule-soft);
+  font: 500 .65625rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--dim);
+}
+html[data-look="datasheet"] .agent ul { counter-reset: agentq; }
+html[data-look="datasheet"] .agent ul li {
+  counter-increment: agentq; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); align-items: baseline;
+  font-size: 1.0625rem; line-height: 1.5; overflow-wrap: anywhere;
+}
+html[data-look="datasheet"] .agent ul li + li { margin-top: .625rem; }
+html[data-look="datasheet"] .agent ul li::before { content: counter(agentq, decimal-leading-zero); font: 500 .65625rem/1 var(--mono); letter-spacing: .06em; }
+html[data-look="datasheet"] .oma { font-size: 1.0625rem; line-height: 1.55; overflow-wrap: anywhere; }
+
+/* 8 to 10. ruled lists */
+html[data-look="datasheet"] .mlist,
+html[data-look="datasheet"] .links,
+html[data-look="datasheet"] .tlist { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+html[data-look="datasheet"] .mlist li + li,
+html[data-look="datasheet"] .links li + li,
+html[data-look="datasheet"] .tlist li + li { border-top: 1px solid var(--rule-soft); }
+html[data-look="datasheet"] .mlist li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; row-gap: .25rem;
+  align-items: baseline; padding: .75rem 0;
+}
+html[data-look="datasheet"] .mname {
+  grid-column: 1; grid-row: 1; justify-self: start; min-width: 0;
+  font-size: 1.0625rem; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere;
+}
+html[data-look="datasheet"] a.mname { position: relative; }
+html[data-look="datasheet"] .mlist .stamp { grid-column: 2; grid-row: 1; }
+html[data-look="datasheet"] .mwhat { grid-column: 1 / -1; min-width: 0; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+html[data-look="datasheet"] .links li { padding: .625rem 0; font-size: 1.0625rem; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; }
+html[data-look="datasheet"] .links a { position: relative; display: inline-block; max-width: 100%; }
+html[data-look="datasheet"] .nolink { color: var(--text); text-decoration: none; }
+html[data-look="datasheet"] .tlist li {
+  display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); column-gap: 1.25rem; row-gap: .25rem;
+  align-items: baseline; padding: .75rem 0;
+}
+html[data-look="datasheet"] .tw {
+  grid-column: 1; grid-row: 1 / span 2; min-width: 0;
+  font: 500 .65625rem/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+html[data-look="datasheet"] .ts { grid-column: 2; min-width: 0; font-size: 1.0625rem; line-height: 1.4; font-weight: 500; }
+html[data-look="datasheet"] .ty { grid-column: 2; min-width: 0; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* colophon: the seal is a status line, a square and a word. The seen square is the page's one orange thing. */
+html[data-look="datasheet"] .colophon { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: 1rem; line-height: 1.5; }
+html[data-look="datasheet"] .colophon p { margin-top: .75rem; max-width: 40rem; overflow-wrap: anywhere; }
+html[data-look="datasheet"] .seal {
+  display: grid; grid-template-columns: .75rem minmax(0, 1fr); column-gap: .625rem; row-gap: .25rem; align-items: center;
+  padding: .625rem .75rem; border: 1px solid var(--edge);
+}
+html[data-look="datasheet"] .seal .dot { grid-column: 1; grid-row: 1; width: .75rem; height: .75rem; }
+html[data-look="datasheet"] .seal.seen .dot { background: var(--accent); }
+html[data-look="datasheet"] .seal.unseen .dot { background: transparent; border: 1px solid var(--edge); }
+html[data-look="datasheet"] .sealk { grid-column: 2; grid-row: 1; font: 500 .75rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+html[data-look="datasheet"] .sealv { grid-column: 2; grid-row: 2; min-width: 0; font: 500 .65625rem/1.45 var(--mono); letter-spacing: .06em; text-transform: uppercase; overflow-wrap: anywhere; }
+html[data-look="datasheet"] .foragents { font: 500 .6875rem/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+html[data-look="datasheet"] .foragents .mark { display: none; }
+html[data-look="datasheet"] .foragents a { position: relative; display: inline-block; }
+
+/* for his eyes and the speaker's: what the page was unsure of. Dashed, because it is cut before sharing.
+   The summary is a toggle: a fixed-width SHOW / HIDE word that inverts while open (latched). */
+html[data-look="datasheet"] .unsure { margin-top: 1.5rem; padding: .375rem .75rem; border: 1px dashed var(--edge); }
+html[data-look="datasheet"] .unsure summary {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; row-gap: .25rem;
+  align-items: center; padding: .375rem 0; cursor: pointer; list-style: none;
+}
+html[data-look="datasheet"] .unsure summary::-webkit-details-marker { display: none; }
+html[data-look="datasheet"] .unsure summary::before {
+  content: "Show"; grid-column: 2; grid-row: 1 / span 2; display: inline-block; padding: .25rem .4375rem;
+  border: 1px solid var(--edge); font: 500 .65625rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+html[data-look="datasheet"] .unsure[open] summary::before { content: "Hide"; background: var(--inv-bg); color: var(--inv-fg); }
+html[data-look="datasheet"] .unsure .uk {
+  grid-column: 1; grid-row: 1; display: block; min-width: 0;
+  font: 500 .65625rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+html[data-look="datasheet"] .unsure .us { grid-column: 1; grid-row: 2; display: block; min-width: 0; font-size: 1.0625rem; line-height: 1.4; font-weight: 500; }
+html[data-look="datasheet"] .unsure summary:active .us { opacity: .55; }
+html[data-look="datasheet"] .unsure .note { margin: .5rem 0 .75rem; }
+html[data-look="datasheet"] .ulist { border-top: 1px solid var(--rule); }
+html[data-look="datasheet"] .ulist li {
+  display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); column-gap: .75rem; row-gap: .125rem;
+  align-items: baseline; padding: .625rem 0;
+}
+html[data-look="datasheet"] .ulist li + li { border-top: 1px solid var(--rule-soft); }
+html[data-look="datasheet"] .ulist .stamp { grid-column: 1; grid-row: 1; }
+html[data-look="datasheet"] .ulist .uh { grid-column: 2; min-width: 0; font-size: 1.0625rem; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; }
+html[data-look="datasheet"] .ulist .uw { grid-column: 2; min-width: 0; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* brackets: four L marks outside the corners of a clickable thing, under the pointer only. Never a fill. */
+html[data-look="datasheet"] .seg::after,
+html[data-look="datasheet"] .pin span::after,
+html[data-look="datasheet"] a.mname::after,
+html[data-look="datasheet"] .links a::after,
+html[data-look="datasheet"] a.stamp::after,
+html[data-look="datasheet"] .foragents a::after,
+html[data-look="datasheet"] .unsure summary::after {
+  content: ""; position: absolute; inset: calc(-1 * var(--bk-o)); z-index: 3;
+  pointer-events: none; opacity: 0; /* no transition at rest: a bracket must never linger where the pointer is not */
+  background:
+    linear-gradient(var(--ink), var(--ink)) left top / var(--bk-len) var(--bk-w) no-repeat,
+    linear-gradient(var(--ink), var(--ink)) left top / var(--bk-w) var(--bk-len) no-repeat,
+    linear-gradient(var(--ink), var(--ink)) right top / var(--bk-len) var(--bk-w) no-repeat,
+    linear-gradient(var(--ink), var(--ink)) right top / var(--bk-w) var(--bk-len) no-repeat,
+    linear-gradient(var(--ink), var(--ink)) left bottom / var(--bk-len) var(--bk-w) no-repeat,
+    linear-gradient(var(--ink), var(--ink)) left bottom / var(--bk-w) var(--bk-len) no-repeat,
+    linear-gradient(var(--ink), var(--ink)) right bottom / var(--bk-len) var(--bk-w) no-repeat,
+    linear-gradient(var(--ink), var(--ink)) right bottom / var(--bk-w) var(--bk-len) no-repeat;
+}
+html[data-look="datasheet"] .seg::after { right: calc(var(--cg) - var(--bk-o)); }
+html[data-look="datasheet"] .seg:last-child::after { right: calc(-1 * var(--bk-o)); }
+html[data-look="datasheet"] .page .seg:focus-visible,
+html[data-look="datasheet"] .page .pin:focus-visible,
+html[data-look="datasheet"] .page a.mname:focus-visible,
+html[data-look="datasheet"] .page .links a:focus-visible,
+html[data-look="datasheet"] .page a.stamp:focus-visible,
+html[data-look="datasheet"] .page .foragents a:focus-visible,
+html[data-look="datasheet"] .page .unsure summary:focus-visible { outline: none; }
+html[data-look="datasheet"] .seg:focus-visible::after,
+html[data-look="datasheet"] .pin:focus-visible span::after,
+html[data-look="datasheet"] a.mname:focus-visible::after,
+html[data-look="datasheet"] .links a:focus-visible::after,
+html[data-look="datasheet"] a.stamp:focus-visible::after,
+html[data-look="datasheet"] .foragents a:focus-visible::after,
+html[data-look="datasheet"] .unsure summary:focus-visible::after { opacity: 1; }
+html[data-look="datasheet"] a.mname:active,
+html[data-look="datasheet"] .links a:active,
+html[data-look="datasheet"] a.stamp:active,
+html[data-look="datasheet"] .foragents a:active { color: var(--dim); text-decoration-color: var(--dim); }
+@media (hover: hover) {
+  html[data-look="datasheet"] .seg:hover::after,
+  html[data-look="datasheet"] .pin:hover span::after,
+  html[data-look="datasheet"] a.mname:hover::after,
+  html[data-look="datasheet"] .links a:hover::after,
+  html[data-look="datasheet"] a.stamp:hover::after,
+  html[data-look="datasheet"] .foragents a:hover::after,
+  html[data-look="datasheet"] .unsure summary:hover::after { opacity: 1; transition: opacity 60ms linear; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-look="datasheet"] { scroll-behavior: auto; }
+  html[data-look="datasheet"] .seg::after,
+  html[data-look="datasheet"] .pin span::after,
+  html[data-look="datasheet"] a.mname::after,
+  html[data-look="datasheet"] .links a::after,
+  html[data-look="datasheet"] a.stamp::after,
+  html[data-look="datasheet"] .foragents a::after,
+  html[data-look="datasheet"] .unsure summary::after { transition: none; }
+}
+
+/* phone */
+@media screen and (max-width: 520px) {
+  html[data-look="datasheet"] body { font-size: 1rem; line-height: 1.5; }
+  html[data-look="datasheet"] .page { padding: 0 1rem 2.5rem; }
+  html[data-look="datasheet"] .mast { padding-top: 1.5rem; }
+  html[data-look="datasheet"] .title { margin: .875rem 0 .75rem; line-height: 1.14; }
+  html[data-look="datasheet"] .who .name { font-size: 1.125rem; }
+  html[data-look="datasheet"] .facts { margin-top: 1.125rem; }
+  html[data-look="datasheet"] .facts li { padding: .4375rem .5rem .5rem; gap: .25rem; }
+  html[data-look="datasheet"] .facts .v { font-size: .75rem; letter-spacing: 0; }
+  html[data-look="datasheet"] .specimen { margin-top: .875rem; }
+  html[data-look="datasheet"] .sec { padding-top: 2.25rem; }
+  html[data-look="datasheet"] .sec.five { padding-top: 1.5rem; }
+  html[data-look="datasheet"] .shead { gap: .5rem; margin-bottom: .875rem; font-size: .6875rem; }
+  html[data-look="datasheet"] .fivelist li { grid-template-columns: 2rem minmax(0, 1fr); padding: .625rem 0; }
+  html[data-look="datasheet"] .fivelist .t { font-size: 1.0625rem; line-height: 1.45; }
+  html[data-look="datasheet"] .key { gap: .5rem 1rem; }
+  html[data-look="datasheet"] .legend li { grid-template-columns: 1.375rem 3.75rem minmax(0, 1fr) auto; column-gap: .5rem; }
+  html[data-look="datasheet"] .claim h3 { font-size: 1.1875rem; }
+  html[data-look="datasheet"] .cbody { font-size: 1rem; line-height: 1.5; }
+  html[data-look="datasheet"] .line blockquote { font-size: 1.3125rem; line-height: 1.32; }
+  html[data-look="datasheet"] .word { grid-template-columns: minmax(0, 1fr); }
+  html[data-look="datasheet"] .word dd { font-size: 1rem; }
+  html[data-look="datasheet"] ol.qa > li { padding: 0 .875rem .875rem; }
+  html[data-look="datasheet"] ol.qa .qt { font-size: 1.0625rem; }
+  html[data-look="datasheet"] ol.qa .a { font-size: 1rem; line-height: 1.5; }
+  html[data-look="datasheet"] .agent { padding: 0 .875rem .875rem; }
+  html[data-look="datasheet"] .agent.phosphor { padding: 0 calc(.875rem - 1px) calc(.875rem - 1px); }
+  html[data-look="datasheet"] .agent ul li,
+  html[data-look="datasheet"] .oma { font-size: 1rem; }
+  html[data-look="datasheet"] .tlist li { grid-template-columns: minmax(0, 1fr); }
+  html[data-look="datasheet"] .tw { grid-column: 1; grid-row: auto; }
+  html[data-look="datasheet"] .ts,
+  html[data-look="datasheet"] .ty { grid-column: 1; }
+  html[data-look="datasheet"] .colophon { margin-top: 2.5rem; }
+}
+
+/* print: already ink on paper; keep the marks that carry meaning, drop the pointer layer */
+@media print {
+  html[data-look="datasheet"],
+  html[data-look="datasheet"] body { background: #FFFFFF; }
+  html[data-look="datasheet"] .page { max-width: none; padding: 0; }
+  html[data-look="datasheet"] .pin span,
+  html[data-look="datasheet"] .pin::after,
+  html[data-look="datasheet"] .alive,
+  html[data-look="datasheet"] .seg::before,
+  html[data-look="datasheet"] .key span::before,
+  html[data-look="datasheet"] .legend .ln,
+  html[data-look="datasheet"] .cn,
+  html[data-look="datasheet"] .seal .dot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html[data-look="datasheet"] .seg::after,
+  html[data-look="datasheet"] .pin span::after,
+  html[data-look="datasheet"] .links a::after,
+  html[data-look="datasheet"] a.stamp::after,
+  html[data-look="datasheet"] .foragents a::after,
+  html[data-look="datasheet"] .unsure summary::after { display: none; }
+  html[data-look="datasheet"] .unsure[open] summary::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html[data-look="datasheet"] a.mname::after {
+    content: attr(href); position: static; display: block; inset: auto; opacity: 1; background: none; transition: none;
+    margin-top: .125rem; font: 400 .625rem/1.4 var(--mono); overflow-wrap: anywhere;
+  }
+  html[data-look="datasheet"] .shead { break-after: avoid; }
+  html[data-look="datasheet"] .facts,
+  html[data-look="datasheet"] .fivelist li,
+  html[data-look="datasheet"] .stripwrap,
+  html[data-look="datasheet"] .legend li,
+  html[data-look="datasheet"] .claim,
+  html[data-look="datasheet"] .line,
+  html[data-look="datasheet"] .word,
+  html[data-look="datasheet"] ol.qa > li,
+  html[data-look="datasheet"] .agent,
+  html[data-look="datasheet"] .mlist li,
+  html[data-look="datasheet"] .tlist li,
+  html[data-look="datasheet"] .ulist li,
+  html[data-look="datasheet"] .seal { break-inside: avoid; }
+}
+
+/* a question's own words, as asked */
+html[data-look="datasheet"] ol.qa .asked { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .75rem; align-items: baseline; margin-top: .625rem; padding: .625rem .75rem; background: var(--field); border: 1px solid var(--rule-soft); }
+html[data-look="datasheet"] ol.qa .askk { font: 500 .65625rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+html[data-look="datasheet"] ol.qa .askt { font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+html[data-look="datasheet"] ol.qa .askt::before { content: "\201C"; }
+html[data-look="datasheet"] ol.qa .askt::after { content: "\201D"; }
+html[data-look="datasheet"] ol.qa .a { grid-row: 4; }
+@media screen and (max-width: 520px) { html[data-look="datasheet"] ol.qa .asked { grid-template-columns: 1fr; gap: .3rem; } }
+
+/* his copy only: a name or term the page was unsure of, where the page's words hold it */
+html[data-look="datasheet"] mark.um { background: #FFE4D9; color: inherit; outline: 1px dashed var(--accent); outline-offset: 1px; }

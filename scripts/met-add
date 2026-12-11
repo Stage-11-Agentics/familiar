@@ -1,0 +1,10 @@
+#!/bin/bash
+# Someone Atin met, recorded in the deployed app's met ledger on Atlas (PROTOCOL.md, w14), from any machine on the
+# tailnet. The arguments are `familiar met add`'s, passed through quoted:
+#   scripts/met-add "<name or slug>" [--note "..."] [--by <agent>] [--at "3:42 PM"] [--realm R] [--stranger]
+# It prints the command's one JSON line. The people file is the deploy's (see `familiar met add --help`).
+set -euo pipefail
+quoted=""
+for a in "$@"; do quoted+=" $(printf '%q' "$a")"; done
+root="${FAMILIAR_ROOT:-familiar}"            # the deploy's root on Atlas, under its home
+exec ssh -o BatchMode=yes atlas "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:\$PATH; export FAMILIAR_HOME=\"\${FAMILIAR_HOME:-\$HOME/.familiar}\"; cd ~/$root/current && uv run --frozen python -m familiar met add$quoted"

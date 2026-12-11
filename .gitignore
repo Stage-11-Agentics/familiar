@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.swarm/
+.ruff_cache/
+.pytest_cache/
+ios/*.xcodeproj/
+ios/*.xcworkspace/
+ios/build/
+*.noindex/

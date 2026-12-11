@@ -1,0 +1,424 @@
+{
+ "crawled": "2026-12-02 22:57 PST",
+ "source": "https://example.org/conference/schedule",
+ "sessions": [
+  {
+   "id": "101",
+   "date": "2026-12-04",
+   "start": "14:00",
+   "end": "16:00",
+   "stage": "Main hall",
+   "kind": "checkin",
+   "title": "Arrival and badges",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/101",
+   "description": "Collect a badge at the front desk."
+  },
+  {
+   "id": "102",
+   "date": "2026-12-04",
+   "start": "16:00",
+   "end": "16:30",
+   "stage": "Main hall",
+   "kind": "plenary",
+   "title": "Welcome",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/102",
+   "hosts": [
+    "Wren Halloway"
+   ],
+   "description": "The weekend's hosts open the gathering."
+  },
+  {
+   "id": "103",
+   "date": "2026-12-04",
+   "start": "16:30",
+   "end": "17:00",
+   "stage": "Stage 1",
+   "kind": "talk",
+   "title": "Sabine Krol: Maps That Change Their Minds",
+   "slugs": [
+    "sabine-krol"
+   ],
+   "url": "https://example.org/conference/schedule/103",
+   "description": "Maps that update themselves as a town argues about its streets."
+  },
+  {
+   "id": "104",
+   "date": "2026-12-04",
+   "start": "16:30",
+   "end": "17:00",
+   "stage": "Stage 2",
+   "kind": "talk",
+   "title": "Idris Fenwick",
+   "slugs": [
+    "idris-fenwick"
+   ],
+   "url": "https://example.org/conference/schedule/104",
+   "description": "Notes from ten years of community radio."
+  },
+  {
+   "id": "105",
+   "date": "2026-12-04",
+   "start": "17:00",
+   "end": "17:30",
+   "stage": "Stage 1",
+   "kind": "talk",
+   "title": "Marisol Okafor and Tobias Venn: Two Gardens",
+   "slugs": [
+    "marisol-okafor",
+    "tobias-venn"
+   ],
+   "url": "https://example.org/conference/schedule/105",
+   "description": "Two gardens, one planted by a committee and one by a single stubborn neighbour."
+  },
+  {
+   "id": "106",
+   "date": "2026-12-04",
+   "start": "17:30",
+   "end": "18:00",
+   "stage": "Stage 2",
+   "kind": "talk",
+   "title": "Saskia Taviani on Spore Prints",
+   "slugs": [
+    "saskia-taviani"
+   ],
+   "url": "https://example.org/conference/schedule/106",
+   "description": "What a mushroom leaves on paper overnight."
+  },
+  {
+   "id": "107",
+   "date": "2026-12-04",
+   "start": "18:00",
+   "end": "19:30",
+   "stage": "Main hall",
+   "kind": "meal",
+   "title": "Dinner",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/107"
+  },
+  {
+   "id": "108",
+   "date": "2026-12-04",
+   "start": "19:30",
+   "end": "21:00",
+   "stage": "Main hall",
+   "kind": "social",
+   "title": "Music on the lawn",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/108"
+  },
+  {
+   "id": "201",
+   "date": "2026-12-05",
+   "start": "08:30",
+   "end": "09:30",
+   "stage": "Main hall",
+   "kind": "checkin",
+   "title": "Check-in and coffee",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/201"
+  },
+  {
+   "id": "202",
+   "date": "2026-12-05",
+   "start": "09:30",
+   "end": "10:00",
+   "stage": "Main hall",
+   "kind": "plenary",
+   "title": "Opening circle",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/202",
+   "hosts": [
+    "Wren Halloway"
+   ],
+   "description": "The day's shape, and how to find each stage."
+  },
+  {
+   "id": "203",
+   "date": "2026-12-05",
+   "start": "10:00",
+   "end": "10:30",
+   "stage": "Stage 1",
+   "kind": "talk",
+   "title": "Marisol Okafor",
+   "slugs": [
+    "marisol-okafor"
+   ],
+   "url": "https://example.org/conference/schedule/203",
+   "description": "On keeping seed libraries in public schools."
+  },
+  {
+   "id": "204",
+   "date": "2026-12-05",
+   "start": "10:00",
+   "end": "10:45",
+   "stage": "Stage 2",
+   "kind": "talk",
+   "title": "Tobias Venn: Soil as a Ledger",
+   "slugs": [
+    "tobias-venn"
+   ],
+   "url": "https://example.org/conference/schedule/204",
+   "description": "Reading a field's history in its soil."
+  },
+  {
+   "id": "205",
+   "date": "2026-12-05",
+   "start": "10:45",
+   "end": "11:15",
+   "stage": "Stage 1",
+   "kind": "talk",
+   "title": "Priya Lindqvist on Tidal Memory in Coastal Towns",
+   "slugs": [
+    "priya-lindqvist"
+   ],
+   "url": "https://example.org/conference/schedule/205",
+   "description": "How coastal towns remember the tide."
+  },
+  {
+   "id": "206",
+   "date": "2026-12-05",
+   "start": "12:00",
+   "end": "13:00",
+   "stage": "Main hall",
+   "kind": "meal",
+   "title": "Lunch",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/206"
+  },
+  {
+   "id": "207",
+   "date": "2026-12-05",
+   "start": "13:00",
+   "end": "13:30",
+   "stage": "Stage 1",
+   "kind": "tba",
+   "title": "To be announced",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/207"
+  },
+  {
+   "id": "208",
+   "date": "2026-12-05",
+   "start": "13:00",
+   "end": "14:00",
+   "stage": "Stage 2",
+   "kind": "workshop",
+   "title": "Kites, Kelp and Consensus",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/208",
+   "people": [
+    "Dov Arkwright"
+   ],
+   "description": "Build a kite from kelp paper and agree on its colour."
+  },
+  {
+   "id": "209",
+   "date": "2026-12-05",
+   "start": "14:30",
+   "end": "15:15",
+   "stage": "Stage 1",
+   "kind": "talk",
+   "title": "Esme Achterberg: Weather We Remember",
+   "slugs": [
+    "esme-achterberg"
+   ],
+   "url": "https://example.org/conference/schedule/209",
+   "description": "Oral histories of storms."
+  },
+  {
+   "id": "299",
+   "date": "2026-12-05",
+   "start": "15:00",
+   "end": "17:15",
+   "stage": "Main hall",
+   "kind": "parallel",
+   "title": "Afternoon sessions",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/299"
+  },
+  {
+   "id": "210",
+   "date": "2026-12-05",
+   "start": "15:00",
+   "end": "16:00",
+   "stage": "Stage 1",
+   "kind": "talk",
+   "title": "Anneliese Moraga: Listening to Rivers",
+   "slugs": [
+    "anneliese-moraga"
+   ],
+   "url": "https://example.org/conference/schedule/210",
+   "description": "Hydrophones in six rivers, and what they told a town council."
+  },
+  {
+   "id": "211",
+   "date": "2026-12-05",
+   "start": "15:30",
+   "end": "16:15",
+   "stage": "Stage 2",
+   "kind": "panel",
+   "title": "What the Orchard Remembers: Grafting, Patience and the Long Arithmetic of Trees That Outlive Their Planters",
+   "slugs": [
+    "hollis-farrant",
+    "june-abernathy-qi",
+    "ravi-solberg"
+   ],
+   "url": "https://example.org/conference/schedule/211",
+   "description": "Three growers on planting for people they will never meet."
+  },
+  {
+   "id": "212",
+   "date": "2026-12-05",
+   "start": "16:30",
+   "end": "17:00",
+   "stage": "Stage 1",
+   "kind": "talk",
+   "title": "Cosima Ferreira-Lund",
+   "slugs": [
+    "cosima-ferreira-lund"
+   ],
+   "url": "https://example.org/conference/schedule/212",
+   "description": "Libraries of tools, lent like books."
+  },
+  {
+   "id": "213",
+   "date": "2026-12-05",
+   "start": "16:30",
+   "end": "17:15",
+   "stage": "Stage 2",
+   "kind": "talk",
+   "title": "Bram Oyelaran and Saskia Taviani: Mycelial Networks as Infrastructure",
+   "slugs": [
+    "bram-oyelaran",
+    "saskia-taviani"
+   ],
+   "url": "https://example.org/conference/schedule/213",
+   "description": "Fungal networks as a model for shared infrastructure."
+  },
+  {
+   "id": "214",
+   "date": "2026-12-05",
+   "start": "17:15",
+   "end": "17:45",
+   "stage": "Stage 1",
+   "kind": "lightning",
+   "title": "Lightning talks",
+   "slugs": [
+    "tamsin-rook",
+    "yusuf-brandt"
+   ],
+   "url": "https://example.org/conference/schedule/214",
+   "people": [
+    "Tamsin Rook",
+    "Oleander Pike",
+    "Yusuf Brandt",
+    "Halvard Eng",
+    "Noor Castellane"
+   ],
+   "description": "Five talks of five minutes."
+  },
+  {
+   "id": "215",
+   "date": "2026-12-05",
+   "start": "18:00",
+   "end": "19:30",
+   "stage": "Main hall",
+   "kind": "meal",
+   "title": "Dinner",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/215"
+  },
+  {
+   "id": "216",
+   "date": "2026-12-05",
+   "start": "19:30",
+   "end": null,
+   "stage": "Main hall",
+   "kind": "social",
+   "title": "Evening fire and songs",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/216"
+  },
+  {
+   "id": "217",
+   "date": "2026-12-05",
+   "start": "20:00",
+   "end": "20:30",
+   "stage": "Stage 2",
+   "kind": "talk",
+   "title": "Lucan Mbeki: Night Walks and the Commons",
+   "slugs": [
+    "lucan-mbeki"
+   ],
+   "url": "https://example.org/conference/schedule/217",
+   "description": "Walking a city after dark, together."
+  },
+  {
+   "id": "301",
+   "date": "2026-12-06",
+   "start": "09:00",
+   "end": "09:30",
+   "stage": "Main hall",
+   "kind": "checkin",
+   "title": "Coffee",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/301"
+  },
+  {
+   "id": "302",
+   "date": "2026-12-06",
+   "start": "09:30",
+   "end": "10:00",
+   "stage": "Stage 1",
+   "kind": "talk",
+   "title": "Ravi Solberg: Seed Banks as Archives",
+   "slugs": [
+    "ravi-solberg"
+   ],
+   "url": "https://example.org/conference/schedule/302",
+   "description": "Seed banks kept like archives, and archives kept like seed banks."
+  },
+  {
+   "id": "303",
+   "date": "2026-12-06",
+   "start": "09:30",
+   "end": "10:15",
+   "stage": "Stage 2",
+   "kind": "talk",
+   "title": "June Abernathy-Qi",
+   "slugs": [
+    "june-abernathy-qi"
+   ],
+   "url": "https://example.org/conference/schedule/303",
+   "description": "Grafting workshops for children."
+  },
+  {
+   "id": "304",
+   "date": "2026-12-06",
+   "start": "10:30",
+   "end": "11:30",
+   "stage": "Main hall",
+   "kind": "plenary",
+   "title": "Closing circle",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/304",
+   "hosts": [
+    "Wren Halloway, Hollis Farrant"
+   ],
+   "description": "What we take home."
+  },
+  {
+   "id": "305",
+   "date": "2026-12-06",
+   "start": "11:30",
+   "end": "12:30",
+   "stage": "Main hall",
+   "kind": "meal",
+   "title": "Farewell lunch",
+   "slugs": [],
+   "url": "https://example.org/conference/schedule/305"
+  }
+ ]
+}

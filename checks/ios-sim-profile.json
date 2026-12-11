@@ -1,0 +1,6 @@
+{
+  "name": "familiar-checks",
+  "description": "Familiar's phone checks (checks/ios.py's template): every simslim category off but siri, which holds the system voices (voiced) and speech services the app's speech and words use",
+  "except": ["siri"],
+  "keep": []
+}

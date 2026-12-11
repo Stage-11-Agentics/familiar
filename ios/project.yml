@@ -1,0 +1,82 @@
+# The Familiar iPhone app (PROTOCOL.md, "The iPhone app"). XcodeGen: `xcodegen generate` writes Familiar.xcodeproj
+# (git-ignored). Builds and simulators run on Atlas; the checks build through checks/ios.py.
+name: Familiar
+options:
+  bundleIdPrefix: com.gregorovich
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "0.9"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Familiar:
+    type: application
+    platform: iOS
+    sources: [Familiar]
+    info:
+      path: Familiar/Info.plist
+      properties:
+        CFBundleDisplayName: Familiar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+        NSMicrophoneUsageDescription: "Familiar listens to the room and keeps the recording on this phone."
+        NSSpeechRecognitionUsageDescription: "Familiar shows the words it hears on this screen as they are spoken, and sends each finished line to your Familiar server so its cards come sooner."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gregorovich.familiar
+        TARGETED_DEVICE_FAMILY: "1"
+        # (Mic Open Crash) The Objective-C the Swift calls: Familiar/AudioTap.h. The probes compile the same.
+        SWIFT_OBJC_BRIDGING_HEADER: Familiar/Familiar-Bridging-Header.h
+        # The icon: Familiar/Assets.xcassets/AppIcon.appiconset/AppIcon.png, one 1024 px square (iOS draws the rest).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  FamiliarChecks:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [../checks/ios]
+    dependencies:
+      - target: Familiar
+    settings:
+      base:
+        TEST_TARGET_NAME: Familiar
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.gregorovich.familiar.checks
+  # The probes (ios/probe.py): unit tests of the app's own code, hostless, so the app's sources compile into the
+  # bundle (all but the @main entry point). Built only by the FamiliarProbes scheme, never by the A checks.
+  FamiliarProbes:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Familiar
+        excludes: [FamiliarApp.swift, Info.plist, Assets.xcassets]
+      - path: Probes
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.gregorovich.familiar.probes
+        SWIFT_OBJC_BRIDGING_HEADER: Familiar/Familiar-Bridging-Header.h
+schemes:
+  Familiar:
+    build:
+      targets:
+        Familiar: all
+        FamiliarChecks: [test]
+    test:
+      targets: [FamiliarChecks]
+  FamiliarProbes:
+    build:
+      targets:
+        FamiliarProbes: [test]
+    test:
+      targets: [FamiliarProbes]

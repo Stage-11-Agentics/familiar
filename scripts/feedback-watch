@@ -1,0 +1,63 @@
+#!/bin/bash
+# Hands each new Familiar feedback item (said or typed as "feedback item" in the app) to a notify command, once, so an
+# ask made from the phone becomes work with nobody polling for it (Atin, Dec 3: "ask for a coding task on the app and
+# have it just do it entirely on its own and have you be aware of it").
+# FAMILIAR_NOTIFY_COMMAND is any command that takes the message on stdin (a mail tool, a chat webhook, an agent's
+# inbox); it is split as a shell would split it, and exit 0 means delivered. Unset, each new item is printed here and
+# nothing is marked sent. Run it every 60 s from a scheduler of your own (cron, a launchd agent). Keys already sent are
+# kept in ~/.cache/familiar/feedback-watch.seen; an item is marked sent only once its notify command succeeds, so a
+# failed send retries. FAMILIAR_WATCH_HOST: the server's machine, over ssh (default atlas).
+set -u
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+seen="$HOME/.cache/familiar/feedback-watch.seen"
+mkdir -p "$(dirname "$seen")"
+touch "$seen"
+since=$(date -v-2d +%Y-%m-%d)
+items=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "${FAMILIAR_WATCH_HOST:-atlas}" \
+  "cd ~/familiar/current && export PATH=\$HOME/.local/bin:\$PATH && uv run --frozen familiar feedback --since $since --json" \
+  2>/dev/null) || exit 0
+[ -n "$items" ] || exit 0
+printf '%s\n' "$items" | /usr/bin/python3 -c '
+import json
+import os
+import shlex
+import subprocess
+import sys
+
+seen_path = sys.argv[1]
+notify = shlex.split(os.environ.get("FAMILIAR_NOTIFY_COMMAND") or "")
+with open(seen_path) as f:
+    seen = set(f.read().split())
+for raw in sys.stdin:
+    raw = raw.strip()
+    if not raw:
+        continue
+    try:
+        item = json.loads(raw)
+    except ValueError:
+        continue
+    key = "{}/{}/{}".format(item.get("realm"), item.get("session_id"), item.get("id") or item.get("at"))
+    if key in seen:
+        continue
+    source = "FEEDBACK key" if item.get("source") == "key" else item.get("source")
+    words = str(item.get("text") or "")
+    if len(words) > 800:                       # a notifier may cap a message: keep it short, the CLI has it whole
+        words = words[:800] + " [cut; familiar feedback has it whole]"
+    card = ""
+    about = item.get("about")
+    if isinstance(about, dict):                # the card he wrote it on: its id and first line, one line, 120 at most
+        lines = str(about.get("text") or "").strip().splitlines()
+        first = " ".join(lines[0].split()) if lines else ""
+        if len(first) > 120:
+            first = first[:117] + "..."
+        card = " On the {} card {}: \"{}\".".format(about.get("kind") or "unnamed", about.get("id"), first)
+    body = "Feedback item from the phone (familiar feedback), {} ({}, session {}): \"{}\".{}".format(
+        item.get("at"), source, item.get("session_id"), words, card)
+    if not notify:
+        print(body)
+        continue
+    sent = subprocess.run(notify, input=body, capture_output=True, text=True)
+    if sent.returncode == 0:
+        with open(seen_path, "a") as f:
+            f.write(key + "\n")
+' "$seen"

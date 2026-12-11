@@ -1,0 +1,50 @@
+#!/bin/bash
+# Each promise of the weekend as a draft email, which the operator sends or not (PROTOCOL.md, w14). Nothing here
+# sends mail. Run on the machine with your mail tool, from any checkout:
+#   scripts/promise-drafts [--day YYYY-MM-DD] [--dry-run]
+# 1. On Atlas, the deployed app writes a draft for each promise that has none (FAMILIAR_DRAFT_MODEL, default Opus 5.5;
+#    `template` needs no model), into ~/.familiar/<realm>/promises/drafts/.
+# 2. Here, the draft command (FAMILIAR_DRAFT_COMMAND; its contract is in familiar/promises.py) saves each draft not
+#    yet saved (To is the operator's own address until they put the person's in; the first line says whom it is
+#    for). Unset, each draft is written as a text file to ~/.familiar/promises-outbox/ and nothing is saved.
+#    --dry-run: the command's --dry-run, nothing saved, nothing recorded.
+# 3. On Atlas, each saved draft's id is recorded, so a second run saves nothing twice. This machine also keeps each
+#    save the moment it is made (~/.familiar/promises-pushed.jsonl): a run cut short is marked by the next.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+args=()
+dry=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --day) args+=(--day "$2"); shift 2 ;;
+    --dry-run) dry=(--dry-run); shift ;;
+    *) echo "usage: scripts/promise-drafts [--day YYYY-MM-DD] [--dry-run]" >&2; exit 2 ;;
+  esac
+done
+root="${FAMILIAR_ROOT:-familiar}"            # the deploy's root on Atlas, under its home
+env_atlas='export PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH; export FAMILIAR_HOME="${FAMILIAR_HOME:-$HOME/.familiar}"'
+env_atlas+=' FAMILIAR_CANON_PRIVATE="$HOME/familiar-fixtures/canon/private.md" FAMILIAR_EVENT="the conference"'
+remote() {
+  local quoted=""
+  for a in "$@"; do quoted+=" $(printf '%q' "$a")"; done
+  ssh -o BatchMode=yes atlas "$env_atlas; cd ~/$root/current && uv run --frozen python -m familiar$quoted"
+}
+work="$(mktemp -d "${TMPDIR:-/tmp}/promise-drafts.XXXXXX")"
+trap '/bin/rm -rf "$work"' EXIT
+remote promises --drafts --json ${args[@]+"${args[@]}"} > "$work/drafts.json"
+total=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d), sum(1 for x in d if not x.get("saved")))' "$work/drafts.json")
+echo "promises with a draft: ${total% *}; not yet saved: ${total#* }"
+status=0
+uv run --frozen python -m familiar promises --push ${dry[@]+"${dry[@]}"} < "$work/drafts.json" > "$work/pushed.jsonl" || status=$?
+marks=()
+while IFS= read -r line; do
+  key=$(python3 -c 'import json,sys; r=json.loads(sys.argv[1]); print(r["key"] if r.get("draft_id") else "")' "$line")
+  id=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("draft_id") or "")' "$line")
+  [ -n "$key" ] && [ -n "$id" ] && marks+=("$key=$id")
+  echo "$line"
+done < "$work/pushed.jsonl"
+if [ ${#dry[@]} -eq 0 ] && [ ${#marks[@]} -gt 0 ]; then
+  remote promises --mark "${marks[@]}"
+  echo "saved as drafts and recorded: ${#marks[@]}"
+fi
+exit $status

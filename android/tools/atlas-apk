@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The phone's APK, built on Atlas: Gradle there is warm (about 20 s an incremental build at nice 19, no daemon, two
+# workers) and Atlas reaches Hyperion at about 2.5 MB/s, where the Vela build box reaches it at about 45 KB/s (Dec 3),
+# so a 31 MB debug APK took 9 minutes to come back from Vela. Tests stay on Vela (tools/vela-build).
+# Usage: android/tools/atlas-apk   ->  android/build-out/familiar-debug.apk, signed with the pinned key.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+seat="${FAMILIAR_ATLAS_SEAT:-swarm/familiar-w17/pixel}"   # under Atlas's home: android-apk/ and android-home/
+key="${FAMILIAR_ANDROID_KEY:-$HOME/familiar-fixtures/android/debug.keystore}"
+out="$here/build-out"
+mkdir -p "$out"
+began=$(date +%s)
+
+# Our own ANDROID_USER_HOME on Atlas, so the debug key is ours and Atlas's own ~/.android stays as it is.
+ssh -o BatchMode=yes atlas "mkdir -p ~/$seat/android-home && chmod 700 ~/$seat/android-home"
+scp -q "$key" "atlas:$seat/android-home/debug.keystore"
+rsync -a --delete --exclude build-out --exclude .gradle --exclude build --exclude '*/build' --exclude local.properties \
+  "$here/" "atlas:$seat/android-apk/"
+
+set +e
+ssh -o BatchMode=yes atlas "cd ~/$seat/android-apk && JAVA_HOME=/opt/homebrew/opt/openjdk@17 \
+  ANDROID_HOME=\$HOME/Library/Android/sdk ANDROID_USER_HOME=\$HOME/$seat/android-home \
+  nice -n 19 ./gradlew --console=plain -q --no-daemon :app:assembleDebug" 2>&1 | tail -n 40
+status=${PIPESTATUS[0]}
+set -e
+
+if [ "$status" -eq 0 ]; then
+  scp -q "atlas:$seat/android-apk/app/build/outputs/apk/debug/app-debug.apk" "$out/familiar-debug.apk"
+  shasum -a 256 "$out/familiar-debug.apk"
+fi
+echo "atlas-apk: exit ${status} in $(( $(date +%s) - began )) s ($(date '+%-I:%M:%S %p'))"
+exit "$status"

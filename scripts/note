@@ -1,0 +1,12 @@
+#!/bin/bash
+# (w21) Notes on people in the deployed app's store on Atlas (PROTOCOL.md, w21), from any machine on the tailnet. The
+# arguments are `familiar note`'s, passed through quoted:
+#   scripts/note add "<name or slug>" "<text>" [--realm R] [--new]
+#   scripts/note list ["<name or slug>"] [--realm R] [--json]
+#   scripts/note rm <id> [--realm R]
+# The people file is the deploy's (see `familiar met add --help`).
+set -euo pipefail
+quoted=""
+for a in "$@"; do quoted+=" $(printf '%q' "$a")"; done
+root="${FAMILIAR_ROOT:-familiar}"            # the deploy's root on Atlas, under its home
+exec ssh -o BatchMode=yes atlas "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:\$PATH; export FAMILIAR_HOME=\"\${FAMILIAR_HOME:-\$HOME/.familiar}\"; cd ~/$root/current && uv run --frozen python -m familiar note$quoted"

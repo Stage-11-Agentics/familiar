@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Build Familiar's Android app on Vela, in the Incus container FAMILIAR_ANDROID_BOX (default familiar-w17-android:
+# Debian 13, OpenJDK 21, Android SDK in /opt/android with platforms 36 and 37.0, build-tools 36.0.0 and 37.0.0).
+# Usage: android/tools/vela-build [gradle tasks...]   (default: :protocol:test :app:assembleDebug)
+# The debug APK lands in android/build-out/familiar-debug.apk. Gradle's caches and build folders stay in the box, so
+# a second build is incremental; sources are replaced each run.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+box="${FAMILIAR_ANDROID_BOX:-familiar-w17-android}"
+dir="${FAMILIAR_ANDROID_DIR:-/build/android}"   # one folder per checkout that builds at the same time
+if [ "$#" -gt 0 ]; then tasks="$*"; else tasks=":protocol:test :app:assembleDebug"; fi
+out="$here/build-out"
+mkdir -p "$out"
+began=$(date +%s)
+
+# One signing key for every build, so each install replaces the last: kept in the private fixtures, never in a repo.
+key="${FAMILIAR_ANDROID_KEY:-$HOME/familiar-fixtures/android/debug.keystore}"
+if [ -f "$key" ]; then
+  ssh -o BatchMode=yes vela "incus exec $box -- bash -c 'mkdir -p /root/.android &&
+    cat > /root/.android/debug.keystore && chmod 600 /root/.android/debug.keystore'" <"$key"
+else
+  echo "vela-build: no signing key at $key; the box's own debug key signs this build" >&2
+fi
+
+COPYFILE_DISABLE=1 tar -C "$here" --no-xattrs --exclude='./build-out' --exclude='./.gradle' \
+    --exclude='./local.properties' --exclude='./build' --exclude='./app/build' --exclude='./protocol/build' -czf - . |
+  ssh -o BatchMode=yes vela "incus exec $box -- bash -c 'mkdir -p $dir && cd $dir &&
+    rm -rf app/src protocol/src gradle tools && tar -xzf -'"
+
+set +e
+ssh -o BatchMode=yes vela "incus exec $box --env ANDROID_HOME=/opt/android -- bash -c 'cd $dir &&
+  chmod +x gradlew && nice -n 10 ./gradlew --console=plain -q -Dorg.gradle.daemon.idletimeout=1800000 $tasks'" 2>&1 |
+  tail -n 60
+status=${PIPESTATUS[0]}
+set -e
+
+if [ "$status" -eq 0 ] && [[ "$tasks" == *assembleDebug* ]]; then
+  ssh -o BatchMode=yes vela "incus exec $box -- cat $dir/app/build/outputs/apk/debug/app-debug.apk" \
+    >"$out/familiar-debug.apk"
+  shasum -a 256 "$out/familiar-debug.apk"
+fi
+echo "vela-build: ${tasks} exit ${status} in $(( $(date +%s) - began )) s ($(date '+%-I:%M:%S %p'))"
+exit "$status"

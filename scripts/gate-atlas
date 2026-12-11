@@ -1,0 +1,64 @@
+#!/bin/bash
+# The merge gate on Atlas: ruff, then the unit suite on four workers, against this working tree as it stands.
+# Usage: scripts/gate-atlas            Exit 0 only when both are green. Prints the tree's commit, the results and the time.
+# Hyperion's single-process gate had grown to 60 to 70 s under the agents' load (Merge Captain, Dec 3, 1:20 AM); on
+# Atlas the same suite takes about 10 s. The tree goes over the same rsync as checks/on_atlas.sh, to one folder per
+# caller (hostname and checkout path) that each run replaces, and runs in the environment keyed on uv.lock that the
+# checks share (cloned from uv's cache in under a second when new). Nothing private goes along: no .git, no .venv, no
+# .swarm, and the gate reads no fixtures.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [ "$(uname -n)" = "${FAMILIAR_ATLAS_NODENAME:-studio.local}" ]; then
+  # This tree wins every `import familiar`: the shared environment's editable install points at whichever tree synced
+  # last, and a gate that lost that race tested another seat's tree (W13 Jev, Dec 3, 2:01 AM). The guard fails loudly.
+  export PYTHONPATH="$PWD"
+  # Unused copies in the remote folder go, detached and at most once an hour (scripts/prune-atlas-remote; Engine
+  # Room, Dec 7: 17 GiB in four days with nothing pruning it).
+  # This copy is in use from now: rsync -a gave the folder the checkout's own time, days old for a checkout left
+  # alone, and its log is only rewritten once pytest starts, so a prune (this run's or another caller's) would
+  # count it unused and remove it under this gate (Merge Captain, Dec 7).
+  touch .
+  stamp="$HOME/swarm/familiar-remote.noindex/.prune-stamp"
+  if [ -z "$(find "$stamp" -mmin -60 2>/dev/null)" ]; then
+    touch "$stamp" 2>/dev/null && { nohup scripts/prune-atlas-remote > /dev/null 2>&1 < /dev/null & }
+  fi
+  uv sync -q --frozen
+  "${UV_PROJECT_ENVIRONMENT:-$PWD/.venv}/bin/python" -c 'import os, sys, familiar; p = os.path.realpath(familiar.__file__); here = os.path.realpath(os.getcwd()); sys.exit(0 if p.startswith(here + os.sep) else f"familiar imported from {p}, not this tree at {here}")'
+  s=$SECONDS
+  uv run --frozen ruff check --no-cache -q . || { echo "RUFF FAIL"; exit 4; }
+  # 12 workers on Atlas's 24 cores (addopts says 4 for Hyperion): 633 tests took 30 s on 4, 16 s on 12 (Dec 3, 1:30 AM;
+  # W12 Help's tests wait on real clocks, 3 to 5 s each). The whole pytest output is kept beside the tree as
+  # <tree>-pytest.log (one per caller, replaced each run); a red run prints its FAILURES section and the log's path,
+  # so a flake that goes green on rerun still leaves evidence (Merge Captain, Dec 3, 5:12 AM: two one-off reds with
+  # nothing captured).
+  log="$(cd .. && pwd)/$(basename "$PWD")-pytest.log"
+  set +e
+  uv run --frozen pytest -p no:warnings -n 12 -rfE > "$log" 2>&1
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    # A red run's output also gets a name of its own, so a green rerun of the same tree never overwrites it (Merge
+    # Captain, Dec 3, 8:53 AM: a one-session flake's log was lost that way).
+    red="${log%-pytest.log}-red-$(date +%Y%m%d-%H%M%S)-pytest.log"
+    /bin/cp -f "$log" "$red"
+    # No `| head` here: under pipefail a FAILURES section past 120 lines killed awk with SIGPIPE and set -e ended the
+    # script before the FAILED list, the red log's path and the rc (W16 Chat Offer, Dec 3, 1:35 PM, 11 failures).
+    awk '/^=+ FAILURES =+$/,/^=+ (short test summary|warnings summary)/ { if (++n <= 120) print }' "$log"
+    grep -E '^(FAILED|ERROR) ' "$log" | awk 'NR <= 20' || true
+    echo "red run kept at atlas:$red"
+  fi
+  grep -vE '^\.+ *\[ *[0-9]+%\]$|^bringing up nodes|^$' "$log" | tail -3
+  echo "gate rc=$rc on Atlas, $((SECONDS - s)) s; full output atlas:$log"
+  exit "$rc"
+fi
+key="$(uname -n | cut -d. -f1)-$(pwd | shasum | cut -c1-10)"
+# .noindex: Spotlight on Atlas indexed every tree sent here (the host operator, Dec 3, 2:36 AM); Finder skips the name.
+remote="swarm/familiar-remote.noindex"
+dest="$remote/gate-$key"
+lock=$( { shasum uv.lock 2>/dev/null || echo none; } | cut -c1-12)
+venv="$remote/venv-$lock"
+echo "gate: $(git rev-parse --short HEAD 2>/dev/null || echo 'no git')$(git diff --quiet 2>/dev/null || echo ' with changes') from $(pwd), $(date '+%-I:%M:%S %p')"
+ssh -o BatchMode=yes atlas "mkdir -p ~/$dest"
+rsync -a --delete --exclude .git --exclude .venv --exclude __pycache__ --exclude .ruff_cache --exclude .swarm \
+  --exclude '*.noindex' ./ "atlas:$dest/"
+ssh -o BatchMode=yes atlas "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:\$PATH UV_PROJECT_ENVIRONMENT=\$HOME/$venv UV_CACHE_DIR=\$HOME/.cache/uv-familiar.noindex; cd ~/$dest && scripts/gate-atlas"

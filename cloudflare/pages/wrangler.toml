@@ -1,0 +1,19 @@
+# familiar-pages: serves talk pages from a Durable Object by unguessable token. No secrets here:
+# ADMIN_TOKEN is set with `wrangler secret put ADMIN_TOKEN` (see README.md).
+name = "familiar-pages"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = false
+
+# Custom domain: one proxied DNS record and its edge certificate on your own zone, made by `wrangler deploy`.
+# Replace the pattern with your hostname.
+routes = [{ pattern = "pages.example.org", custom_domain = true }]
+
+# One SQLite-backed Durable Object holds every page and tombstone.
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "PageStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PageStore"]

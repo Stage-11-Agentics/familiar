@@ -1,0 +1,44 @@
+#!/bin/bash
+# Keep ~/swarm/familiar-remote.noindex on Atlas from growing without end. The gate (scripts/gate-atlas) keeps one copy
+# of each caller's tree there, and checks/on_atlas.sh one folder per caller; nothing removed either, and the folder
+# reached 17 GiB in four days (1,163 entries) with Atlas under 50 GiB free (the host operator, Dec 7, 12:21 PM).
+# Usage: scripts/prune-atlas-remote [--dry-run]. Removes every caller folder (gate-<caller>, <caller>) not used for
+# FAMILIAR_PRUNE_DAYS days (default 2), with its logs: used means the folder, any of its logs, or any run-* inside it
+# was touched since. Left alone: the shared venv-* environments and anything else at the top. A copy in use is always
+# newer than the cut, since a run rewrites its log or its run-* folder. Both scripts start it on Atlas, detached, at
+# most once an hour (a stamp in the folder), so a run never waits on it. Each removal is a line in .prune.log there.
+set -uo pipefail
+root="${FAMILIAR_PRUNE_ROOT:-$HOME/swarm/familiar-remote.noindex}"
+days="${FAMILIAR_PRUNE_DAYS:-2}"
+dry=0
+[ "${1:-}" = --dry-run ] && dry=1
+cd "$root" 2>/dev/null || exit 0
+cut=$(( $(date +%s) - days * 86400 ))
+gone=0
+for e in *; do
+  [ -d "$e" ] || continue
+  case "$e" in venv-*) continue;; esac
+  # Caller folders only: gate-<host>-<10 hex>, <host>-<10 hex>.
+  [[ "$e" =~ -[0-9a-f]{10}$ ]] || continue
+  newest=$(stat -f %m "$e")
+  for f in "$e"-*.log "$e"/run-*; do
+    [ -e "$f" ] || continue
+    t=$(stat -f %m "$f")
+    [ "$t" -gt "$newest" ] && newest=$t
+  done
+  [ "$newest" -lt "$cut" ] || continue
+  gone=$((gone + 1))
+  if [ "$dry" = 1 ]; then echo "would remove $e"; continue; fi
+  echo "$(date '+%F %T') $e" >> .prune.log
+  /bin/rm -rf "$e"
+  /bin/rm -f "$e"-*.log
+done
+# A log whose folder is already gone.
+for f in gate-*.log; do
+  [ -e "$f" ] || continue
+  [ "$(stat -f %m "$f")" -lt "$cut" ] || continue
+  if [ "$dry" = 1 ]; then echo "would remove $f"; continue; fi
+  echo "$(date '+%F %T') $f" >> .prune.log
+  /bin/rm -f "$f"
+done
+echo "prune-atlas-remote: $gone folder(s) unused for $days day(s)$([ "$dry" = 1 ] && echo ', dry run')"

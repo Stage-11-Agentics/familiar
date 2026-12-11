@@ -1,0 +1,1436 @@
+#!/usr/bin/env python3
+"""Put a ref of this checkout on Atlas and serve it: `scripts/deploy [--ref REF] [--root DIR] [--port N] [--status | --stop]
+[--force]` (PROTOCOL.md, `scripts/deploy`).
+
+Run it from any checkout, on Hyperion or on Atlas. A deploy resolves REF here (default `origin/main`), streams
+`git archive` of it to Atlas into `<root>/app-<sha>`, runs `uv sync --frozen` there, writes `<root>/serve.sh` and
+repoints `<root>/current`, and only then stops the running server (the PIDs in `<root>/serve.pid` and
+`<root>/server.pid`) and starts `serve.sh`. It exits 0 once the server is ready, GET / serves the panel and /ws answers a
+`watch`. A ref that does not resolve or does not sync exits non-zero before anything running is touched; a server that
+does not come up is rolled back to the previous app. `--status` prints one JSON object; `--stop` stops the two PIDs.
+
+*(audit T3)* A deploy or `--stop` never cuts a session: while `familiar sessions` would list one (open, paused, its
+phone away, asked to end, or closed by the server and reopening when its phone returns) under the FAMILIAR_HOME of the
+root's deployed server (deploy.json's `home`, `~/.familiar` when it names none, never the caller's FAMILIAR_HOME) or the
+one the call names, it exits 7 before anything running is touched, naming each session, and, for those closed by the
+server alone, `familiar stop <id>` to end one known to be over. `--force` (in a `--remote` call's params,
+`"force": true`) goes ahead and names them.
+
+Every deploy also installs the root's keeper, in the same motion: this file, copied to `<root>/keeper.py` and checked
+by digest, run by a launchd agent as `python3 keeper.py --keep <root>`. The keeper starts `serve.sh` again within
+seconds when the server is gone (a crash, a kill, a reboot), never while a deploy holds the root's lock, and a deploy
+that finds the keeper mid-restart waits for it. The default root's agent is `ai.stage11.familiar` in
+~/Library/LaunchAgents, loaded at login (or by a login helper of your own when macOS skips it); any other root's agent lives in
+`<root>/keeper.plist`, which nothing loads after a reboot. `--stop` removes the agent before it stops the server.
+
+*(w11)* Every deploy also installs the root's nightly archive: a second launchd agent (`ai.stage11.familiar.archive`
+for the default root) that runs `python3 keeper.py --archive <root>` at 03:30, Atlas time. That runs the deployed
+app's `familiar archive --due` with the deploy's FAMILIAR_HOME and settings: every session up to the day just ended
+whose verified copy on FAMILIAR_ARCHIVE_DEST (default, for the default root only: ARCHIVE_DEST below, as
+root) is missing or older than the session. Each run is a line in `<root>/archive.log`; `<root>/archive.json` holds the
+last run and the last good one, which `--status` shows under `archive`. `--stop` removes this agent too. *(w18)* The
+default root's server copies to the same destination at each session's stop and every 90 minutes while one is open
+(FAMILIAR_ARCHIVE_LIVE, on in serve.sh; `archive_defaults`).
+
+On Atlas the work runs in this process; from elsewhere this file's source is sent to Atlas over ssh and run there
+(stdin carries the archive), so there is one implementation. Nothing outside DIR is touched, except the default root's
+agent plist: processes are stopped only by the PIDs in DIR, and only when their command line names DIR. Standard
+library only (Python 3.9 or later).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import plistlib
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, BinaryIO
+
+ATLAS_NODENAME = os.environ.get("FAMILIAR_ATLAS_NODENAME", "studio.local")  # the build host's `uname -n`
+HOST = "atlas.example.ts.net"
+DEFAULT_ROOT = "~/familiar"
+DEFAULT_PORT = 8795
+READY_TIMEOUT = 240       # seconds the server may take to load and warm before it counts as broken
+STOP_TIMEOUT = 60         # seconds a server may take to finalize its sessions before it is killed
+LOCK_STALE = 15 * 60      # seconds after which a lock whose holder cannot be checked is taken as abandoned
+KEEP_APPS = 3             # app-<sha> folders kept besides the live and the previous one
+TOOLS_PATH = "$HOME/.local/bin:/opt/homebrew/bin"
+
+KEEPER_LABEL = "ai.stage11.familiar"   # the default root's agent, loaded at login
+KEEPER_PYTHON = "/opt/homebrew/bin/python3"
+KEEP_INTERVAL = 3         # seconds between the keeper's looks at the server
+KEEP_VERIFY = 60          # seconds between the keeper's full checks of a server it already knows (command and listener)
+KEEP_BACKOFF = (10, 600)  # seconds before the keeper tries again after a failed start, doubling up to the second
+KEEP_BEAT = 15            # seconds between the keeper's heartbeats in <root>/keeper.json
+KEEPER_STALE = 60         # a heartbeat older than this means the keeper is not looking
+KEEPER_WAIT = READY_TIMEOUT + 3 * STOP_TIMEOUT + 60   # seconds a deploy or stop waits for the keeper's restart
+KEEPER_START = 120        # seconds a newly loaded keeper may take to report (a newly signed launcher starts slowly)
+# Optional named launchers ({label: {launcher, command}}), so Login Items lists a job by its own name; unset: none.
+NAMED_MANIFEST = os.environ.get("FAMILIAR_LAUNCHER_MANIFEST", "")
+
+ARCHIVE_LABEL = "ai.stage11.familiar.archive"   # the default root's nightly copy of the sessions (S8b, w11)
+# A placeholder: point it at your own backup host, a folder only root may enter (0700), so the copy runs as root.
+ARCHIVE_DEST = "archive@backup.example.org:/srv/familiar-archive"
+ARCHIVE_AT = {"Hour": 3, "Minute": 30}          # Atlas's local time: the day just ended, after the evening's sessions
+ARCHIVE_TIMEOUT = 6 * 3600                      # seconds one nightly run may take
+ARCHIVE_OVERDUE = 36 * 3600                     # a last good run older than this is overdue
+
+# (audit T3) What `familiar sessions` reads to call a session open (familiar/protocol.py `REALMS`, `CANON`, `REOPENS`;
+# familiar/sessions.py `session_state`), copied because this file runs on Atlas with the standard library alone.
+# tests/test_audit_guards.py holds the copies and the reader to the app's own.
+SESSION_REALMS = ("personal", "company")
+SESSION_CANON = "private"
+REOPENS = ("producer never returned", "server stopped")   # a stop by the server, undone when its phone returns
+CLOSED_BY_SERVER = "closed by the server; reopens if its phone returns"
+EXIT_SESSIONS_OPEN = 7    # a deploy or --stop refused while a session is open; nothing was changed
+
+# (Captain 3:20 PM) Atlas's tailnet address, read at each start of serve.sh (a keeper's restart too), never written
+# down. *(Captain 3:29 PM)* After a reboot the keeper may start it before Tailscale has its address: it asks again
+# every 3 s for up to FAMILIAR_TAILNET_WAIT seconds (45: inside the keeper's 60 s for serve.sh), then says why in
+# serve.log and exits 1, never coming up on loopback alone; the keeper's start fails and it tries again (its backoff).
+# FAMILIAR_TAILSCALE and FAMILIAR_TAILNET_EVERY name the CLI to ask and the pause (tests); by default the CLI on
+# PATH, then where Tailscale puts it on a Mac, every 3 s. *(The verifier of b6b5aa9c, 2)* Each call has
+# FAMILIAR_TAILNET_CALL_S (5) to answer, then is ended with every process it started (its own process group), so a
+# hung CLI leaves nothing behind. *(The verifier of ce4c7a46)* The app's own binary is asked first: one process, and
+# it answers on Atlas; /usr/local/bin/tailscale is a shell wrapper around it. (3) The address
+# is read when the server starts: were Atlas's tailnet address to change (Tailscale keeps a node's address while it
+# stays on the tailnet), phones would be refused until the next deploy or restart; the keeper restarts only a dead
+# server.
+TAILNET_SH = """TS=""
+W="${FAMILIAR_TAILNET_WAIT:-45}"
+END=$(( $(date +%s) + W ))
+CLIS="${FAMILIAR_TAILSCALE:-/Applications/Tailscale.app/Contents/MacOS/Tailscale tailscale /usr/local/bin/tailscale}"
+limit() {   # the call, and every process it started (a wrapper's child), end after its time
+  perl -e '$t = shift; $p = fork; exit 127 unless defined $p;
+    if (!$p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 124 };
+    alarm $t; waitpid($p, 0); exit($? >> 8)' "${FAMILIAR_TAILNET_CALL_S:-5}" "$@"
+}
+command -v perl >/dev/null || limit() { "$@"; }
+while :; do
+  for T in $CLIS; do
+    TS=$(limit "$T" ip -4 2>/dev/null | head -n 1 | tr -d '[:space:]')
+    case "$TS" in 100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) break 2 ;; *) TS="" ;; esac
+  done
+  if [ "$(date +%s)" -ge "$END" ]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S %z') serve.sh: no tailnet address after ${W} s (is Tailscale up?): not started," \\
+      "never on loopback alone; the keeper tries again"
+    exit 1
+  fi
+  [ -n "${WAITED:-}" ] || echo "$(date '+%Y-%m-%d %H:%M:%S %z') serve.sh: waiting up to ${W} s for the tailnet address"
+  WAITED=1
+  sleep "${FAMILIAR_TAILNET_EVERY:-3}"
+done
+"""
+
+SERVE_SH = """#!/bin/bash
+# Written by scripts/deploy. Starts Familiar from <this folder>/current on $FAMILIAR_PORT, detached; the PIDs of the
+# uv wrapper (serve.pid) and, once ready, the server (server.pid) are kept here.
+ROOT="$(cd "$(dirname "$0")" && pwd -P)"
+export PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH
+PORT="${FAMILIAR_PORT:-8795}"
+H=atlas.example.ts.net
+cd "$(cd "$ROOT/current" && pwd -P)" || exit 1
+if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null; then echo "port $PORT busy"; exit 1; fi
+export FAMILIAR_HOME="${FAMILIAR_HOME:-$HOME/.familiar}"
+export FAMILIAR_TAILNET_HOST=$H
+export FAMILIAR_CANON_PRIVATE="${FAMILIAR_CANON_PRIVATE:-$HOME/familiar-fixtures/canon/private.md}"
+export FAMILIAR_CANON_PHOSPHOR="${FAMILIAR_CANON_PHOSPHOR:-$HOME/familiar-fixtures/canon/phosphor.md}"
+export FAMILIAR_KEY_FILE="${FAMILIAR_KEY_FILE:-$HOME/.gregorovich/familiar-key.env}"
+export FAMILIAR_PEOPLE="${FAMILIAR_PEOPLE:-$HOME/familiar-fixtures/people/people.json}"
+export FAMILIAR_EVENT="${FAMILIAR_EVENT:-the conference}"
+export FAMILIAR_STT_NAMES_PROMPT="${FAMILIAR_STT_NAMES_PROMPT:-1}"
+export FAMILIAR_MODEL="${FAMILIAR_MODEL:-claude-haiku-5-5}"
+export FAMILIAR_EFFORT="${FAMILIAR_EFFORT:-medium}"
+export FAMILIAR_ANSWER_BY="${FAMILIAR_ANSWER_BY:-compose}"
+export FAMILIAR_UNDERTOW_AT="${FAMILIAR_UNDERTOW_AT:-18:00}"
+export FAMILIAR_MORNING_STAR_AT="${FAMILIAR_MORNING_STAR_AT:-03:00}"
+export FAMILIAR_TALK_EVERY="${FAMILIAR_TALK_EVERY:-15}"
+export FAMILIAR_ATTENDED="${FAMILIAR_ATTENDED:-on}"
+export FAMILIAR_AFTERGLOW="${FAMILIAR_AFTERGLOW:-on}"  # (w14) the afterglow card; familiar afterglow off stops it at runtime
+export FAMILIAR_MET="${FAMILIAR_MET:-on}"
+# (w21) Notes on people, met or not (Atin, Dec 4): the NOTE key, a typed
+# "Note on <name>: ...", `familiar note add`; on every person card, in GET /people, and in the agents' user turns.
+# Off: a `note` is logged note_ignored and answered with nothing, and cards carry no notes.
+export FAMILIAR_NOTES="${FAMILIAR_NOTES:-on}"
+# (w18) The conversation digest: at End and every 90 minutes, who he talked with, about what, and the follow-ups, as
+# one card with MORE (Atin, Dec 3: "helping me remember who I meet, and what we talk about, and follow-up items").
+export FAMILIAR_DIGEST="${FAMILIAR_DIGEST:-on}"
+# (Captain 2:49 PM) A browser page from another site is refused at /ws and on every POST (403); the apps send no
+# Origin. Off (FAMILIAR_ORIGIN_CHECK=off) if a phone is ever refused; FAMILIAR_ORIGINS lets more origins in.
+export FAMILIAR_ORIGIN_CHECK="${FAMILIAR_ORIGIN_CHECK:-on}"
+export FAMILIAR_ORIGINS="${FAMILIAR_ORIGINS:-http://100.100.10.1:5173}"   # the G2 lens, served from Hyperion (Dec 4)
+export FAMILIAR_HOSTS="${FAMILIAR_HOSTS:-}"   # more names it answers to, beside FAMILIAR_TAILNET_HOST and loopback
+# (K5, Atin's approval, Dec 3) Only his devices reach it, by their tailnet IPv4 addresses (`tailscale status`, Dec 3):
+# hyperion, atlas (the keeper and the deploy reach it by its tailnet name), phone-1 (his iPhone), phone-2 and
+# phone-3; loopback always. Any other peer is refused (403, logged `peer_refused`). It listens on IPv4 alone (127.0.0.1
+# and `tailscale ip -4`), so no IPv6 peer connects. A new device: add its `tailscale ip -4` here and deploy. `off`:
+# every tailnet peer, as before.
+PEERS=100.100.10.1,100.100.10.2,100.100.10.4,100.100.10.6,100.100.10.5   # in the order named above
+export FAMILIAR_ALLOW_PEERS="${FAMILIAR_ALLOW_PEERS:-$PEERS}"
+export FAMILIAR_PROMISES="${FAMILIAR_PROMISES:-on}"
+export FAMILIAR_PHONE_WORDS="${FAMILIAR_PHONE_WORDS:-on}"  # (w16) the phone's own lines decided on; off: Atlas's alone
+export FAMILIAR_OPUS="${FAMILIAR_OPUS:-on}"  # (w16) phones that ask send Opus frames; off: every phone sends PCM
+export FAMILIAR_WAKE="${FAMILIAR_WAKE:-on}"  # (w16) wake words: "hey GregorOvich/Phosphor" asked at once, "hey Familiar" the app's
+# (w16, F61) a card's own text said aloud on his press. Off by default (Atin, Sat Dec 5: he will not use the phone's
+# speaker; the server sends no `speak`): SAY OUT LOUD is gone from cards. `on` brings the key back.
+export FAMILIAR_SAY_CARDS="${FAMILIAR_SAY_CARDS:-off}"
+# (w16) The conference's programme: in every model request (off: requests as before), and served to the phone's
+# Schedule (off: GET /schedule is 404 and the phone keeps the copy it has); his day read and changed over HTTP by the
+# phone (off: GET and POST /myday are 404; the WebSocket's myday message works either way).
+export FAMILIAR_PROGRAMME="${FAMILIAR_PROGRAMME:-on}"
+export FAMILIAR_SCHEDULE_PHONE="${FAMILIAR_SCHEDULE_PHONE:-on}"
+export FAMILIAR_SCHEDULE_GZIP="${FAMILIAR_SCHEDULE_GZIP:-on}"  # GET /schedule gzipped (204 KB to 50 KB); off: as before
+export FAMILIAR_MYDAY_PHONE="${FAMILIAR_MYDAY_PHONE:-on}"
+# (w22 CH) The free chat (POST /chat): his typed words and the agent's answers, apart from the room and the cards.
+export FAMILIAR_CHAT="${FAMILIAR_CHAT:-on}"
+export FAMILIAR_TALK_SIGNAL="${FAMILIAR_TALK_SIGNAL:-on}"      # a card at each talk's start, with START on the phone
+# (w22 T1) The room says when a talk begins and ends; the programme only says which talk (Atin's day-one notes). on:
+# the room switches talk mode itself, its card showing END (Atin, Dec 5, 1:02 AM: "One switches itself"); offer: a
+# card offers START (and "Still in" at the end); off: the programme's clock alone, as before. `offer` until T2 (the
+# phone follows a mode the room set) is on his phone; then `on`.
+export FAMILIAR_ROOM_TALK="${FAMILIAR_ROOM_TALK:-offer}"
+# (w19) The talk angle (Atin, Dec 4 morning: "I was looking for insight and additional adjacent ideas or
+# disagreements"): in a talk, every card writer leans to an insight, an adjacent idea, a counterpoint or a question over
+# background facts. Off: every request as before.
+export FAMILIAR_TALK_ANGLE="${FAMILIAR_TALK_ANGLE:-on}"
+# (w18) Each session to the archive at its stop and every 90 minutes while open (Atin, Dec 3: "when a session ends,
+# that's really when I want to start uploading it"), to FAMILIAR_ARCHIVE_DEST: the default root's is ARCHIVE_DEST, as
+# the nightly run's (scripts/deploy, archive_defaults); a scratch root has none unless its deploy names one, and copies
+# nothing. Off: the nightly run alone, as before.
+export FAMILIAR_ARCHIVE_LIVE="${FAMILIAR_ARCHIVE_LIVE:-on}"
+# (w14) Talk pages, shared from the host Atin approved (Dec 2, 11:44 PM); the write key stays in ~/.gregorovich/familiar-pages.env.
+export FAMILIAR_PAGES="${FAMILIAR_PAGES:-on}"
+export FAMILIAR_PAGES_HOST="${FAMILIAR_PAGES_HOST:-https://pages.example.org}"
+# (D3) A page names the talk its transcript is: one model call reads it against the talk its record names before the
+# page is composed, and pages made before checked once (Sat Dec 5: six of twelve carried another talk's name). Off:
+# as before.
+export FAMILIAR_PAGES_CHECK="${FAMILIAR_PAGES_CHECK:-on}"
+# (w13) Jev, a second deciding model beside the listener, is not included in this release: off, and every session
+# decides by Familiar's own `model`.
+export FAMILIAR_JEV="${FAMILIAR_JEV:-off}"
+export FAMILIAR_DECIDE_BY="${FAMILIAR_DECIDE_BY:-model}"
+# (w19) The writer at a gate reads the conversation up to its last request from the cache, rather than writing it all
+# again at an hour's price (Atin's go, Fri Dec 4, 9:45 AM). Off: today's request, byte for byte.
+export FAMILIAR_WRITER_CACHE="${FAMILIAR_WRITER_CACHE:-on}"
+# (w17) One phone records at a time (the Captain, Dec 3, 11:35 AM: the Pixel beside the iPhone): a Start while another
+# phone's session records is refused with words naming it; one whose phone is gone is asked to end instead.
+export FAMILIAR_ONE_PHONE="${FAMILIAR_ONE_PHONE:-on}"
+# (w18) The deeper look (Atin, Dec 3 night: "I'd like to spend more intelligence"): Opus 5.5 reads the last stretch
+# every few minutes of speech and at a lull, and now and then puts one card a quick reader would not find. Off: as before.
+export FAMILIAR_DEEP="${FAMILIAR_DEEP:-on}"
+# (w19) The quick tier calls the deeper look (Atin, Dec 4 morning: "Maybe Jev or Haiku invokes Opus. That way Opus
+# isn't on every line"): a room card shown, a line offered to say or a line he types brings a look, with a slow floor of
+# speech beside it; the phone's Deeper cards dial (prefs `deep`) sets how often. Off: on the clock, as before.
+export FAMILIAR_DEEP_TRIGGER="${FAMILIAR_DEEP_TRIGGER:-on}"
+# (w20) The Mixer (Atin, Dec 4, 1:01 PM: "Mixer, definitely mixer"): the phone's prefs carry card spacing, the writer
+# (Opus or Haiku), the angle in talks and spoken lines, per session, and status carries the session's spend. Off: those
+# four are ignored and every request and status is as before.
+export FAMILIAR_MIXER="${FAMILIAR_MIXER:-on}"
+# (w22 C) Conversation mode (Atin, Sat Dec 5, 1:02 AM: guests read the answer, the full instance): the phone may open a
+# guest's conversation with the agent, answered by FAMILIAR_CONVERSE_MODEL (default Opus 5.5); while it is open the
+# room's cards are held. Off: a `converse` is answered closed, reason `off`, and nothing else changes.
+export FAMILIAR_CONVERSE="${FAMILIAR_CONVERSE:-on}"
+D="$HOME/familiar-fixtures/people/dossiers"
+if [ -z "${FAMILIAR_DOSSIERS:-}" ] && [ -d "$D" ]; then export FAMILIAR_DOSSIERS="$D"; fi
+V="$HOME/familiar-fixtures/voices"
+if [ -z "${FAMILIAR_VOICES+x}" ] && [ -f "$V/wespeaker-resnet34-LM.npz" ]; then export FAMILIAR_VOICES="$V"; fi
+# (Captain 3:20 PM) Loopback and Atlas's tailnet address alone, never 0.0.0.0: no script on the local network may
+# reach the server, whatever the host's firewall says. The keeper and the deploy reach it by its
+# tailnet name; `familiar stop` and tools on Atlas by 127.0.0.1.
+@TAILNET@
+rm -f "$ROOT/ready.json"
+nohup uv run --frozen python -m familiar serve --host 127.0.0.1 --host "$TS" --port "$PORT" \\
+  --ready-file "$ROOT/ready.json" --tls-cert "$HOME/familiar-fixtures/tls/$H.crt" \\
+  --tls-key "$HOME/familiar-fixtures/tls/$H.key" \\
+  --stt "${FAMILIAR_STT:-whisper}" --listener "${FAMILIAR_LISTENER:-live}" \\
+  --energy "${FAMILIAR_ENERGY:-${FAMILIAR_LISTENER:-live}}" >> "$ROOT/serve.log" 2>&1 < /dev/null &
+echo $! > "$ROOT/serve.pid"
+echo "started pid $(cat "$ROOT/serve.pid") on port $PORT, 127.0.0.1 and $TS"
+""".replace("@TAILNET@\n", TAILNET_SH)
+
+WS_PROBE = """
+import asyncio, json, ssl, sys
+import aiohttp
+try:
+    import certifi
+    ctx = ssl.create_default_context(cafile=certifi.where())
+except ImportError:
+    ctx = ssl.create_default_context()
+async def main(url):
+    async with aiohttp.ClientSession() as s:
+        async with s.ws_connect(url, ssl=ctx, heartbeat=20) as ws:
+            await ws.send_str(json.dumps({"type": "watch", "session_id": "deploy-probe-no-such-session"}))
+            m = await ws.receive(timeout=10)
+            print(m.data if m.type == aiohttp.WSMsgType.TEXT else "")
+asyncio.run(main(sys.argv[1]))
+"""
+
+
+class Failed(Exception):
+    """A deploy step that cannot go on; `code` is the exit status."""
+
+    def __init__(self, message: str, code: int = 1):
+        super().__init__(message)
+        self.code = code
+
+
+def say(text: str) -> None:
+    """A line for whoever runs the deploy; a reader that has gone (an ssh dropped mid-deploy) never stops the work."""
+    try:
+        print(f"deploy: {text}", file=sys.stderr, flush=True)
+    except OSError:
+        pass
+
+
+# --- the Atlas half ----------------------------------------------------------------------------------------------
+
+
+def _env() -> dict[str, str]:
+    """The caller's environment with the tools on PATH, less any uv project environment or active venv: an app is
+    always synced into and run from its own `.venv`, however the deploy was called (checks/on_atlas.sh exports a shared
+    UV_PROJECT_ENVIRONMENT) and whoever starts it later (the keeper runs under launchd with neither)."""
+    env = {k: v for k, v in os.environ.items() if k not in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV")}
+    env["PATH"] = os.path.expandvars(TOOLS_PATH) + ":" + env.get("PATH", "")
+    return env
+
+
+def _run(argv: list[str], **kw: Any) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, env=_env(), check=False, **kw)
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _command(pid: int) -> str:
+    return _run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+
+
+def _read_pid(path: Path) -> int | None:
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return None
+    return int(text) if text.isdigit() else None
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _ours(pid: int | None, root: Path) -> bool:
+    """A live `familiar serve` process (the server or its uv wrapper) whose command line names the deploy root: never a
+    stale PID reused by something else, the keeper included (after a reboot it may get the PID server.pid recorded)."""
+    if pid is None or not _pid_alive(pid):
+        return False
+    cmd = _command(pid)
+    return "familiar serve" in cmd and (f"{root}/" in cmd or f"{root.resolve()}/" in cmd)
+
+
+def _listener(port: int) -> int | None:
+    out = _run(["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
+    return int(out[0]) if out else None
+
+
+def _now() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
+def _atomic_write(path: Path, data: str | bytes, mode: int | None = None) -> None:
+    """A new file renamed over the old one, never a rewrite in place: a process running the old file keeps it."""
+    tmp = path.with_name(path.name + ".tmp")
+    if isinstance(data, bytes):
+        tmp.write_bytes(data)
+    else:
+        tmp.write_text(data)
+    if mode is not None:
+        tmp.chmod(mode)
+    os.replace(tmp, path)
+
+
+def _digest(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _repoint(root: Path, target: str) -> None:
+    tmp = root / "current.new"
+    if tmp.is_symlink() or tmp.exists():
+        tmp.unlink()
+    os.symlink(target, tmp)
+    os.replace(tmp, root / "current")
+
+
+def with_suppress_unlink(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def with_suppress_rmdir(path: Path) -> None:
+    try:
+        path.rmdir()
+    except OSError:
+        pass
+
+
+def _boot_time() -> float:
+    out = _run(["sysctl", "-n", "kern.boottime"], capture_output=True, text=True).stdout
+    found = re.search(r"sec = (\d+)", out)
+    return float(found.group(1)) if found else 0.0
+
+
+# --- the root's lock: one deploy, stop or keeper restart at a time -------------------------------------------------
+
+
+def _lock_owner(lock: Path) -> dict[str, Any]:
+    return _read_json(lock / "owner.json")
+
+
+def _started(pid: int) -> float | None:
+    """When the process started, in seconds since the epoch (`ps` gives whole seconds); None when unknown."""
+    out = _run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    try:
+        return time.mktime(time.strptime(out, "%a %b %d %H:%M:%S %Y"))
+    except ValueError:
+        return None
+
+
+def _lock_abandoned(lock: Path, owner: dict[str, Any]) -> bool:
+    """A lock taken before this boot, or whose holder is gone: its PID is dead, or now names a process that started
+    after the lock was taken (a reused PID). A live holder keeps it however long it runs (a deploy with a rollback can
+    outlast LOCK_STALE). A lock without an owner file (a deploy from before the keeper) has only its age to go by."""
+    try:
+        mtime = lock.stat().st_mtime
+    except OSError:
+        return False
+    if mtime < _boot_time():
+        return True
+    pid = owner.get("pid")
+    if isinstance(pid, int):
+        if not _pid_alive(pid):
+            return True
+        started = _started(pid)
+        try:
+            taken = dt.datetime.fromisoformat(str(owner.get("at"))).timestamp()
+        except ValueError:
+            taken = mtime
+        return started is not None and started > taken + 1
+    return time.time() - mtime >= LOCK_STALE
+
+
+def clear_abandoned(lock: Path) -> bool:
+    """Move an abandoned lock aside, so that the next `mkdir` alone decides who holds the root: of two processes that
+    find it abandoned, one moves it and the other finds it gone. True when this process moved it."""
+    try:
+        before = lock.stat()
+        owner = _lock_owner(lock)
+    except OSError:
+        return False
+    if not _lock_abandoned(lock, owner):
+        return False
+    aside = lock.with_name(f"{lock.name}.abandoned-{os.getpid()}-{time.time_ns()}")
+    try:
+        os.rename(lock, aside)
+    except OSError:
+        return False                                      # another process moved or released it first
+    if aside.stat().st_ino != before.st_ino:              # a fresh lock taken between the two looks: not ours to move
+        if not lock.exists():
+            os.rename(aside, lock)
+        return False
+    shutil.rmtree(aside, ignore_errors=True)
+    say(f"cleared an abandoned lock ({owner.get('by') or 'a deploy'}, pid {owner.get('pid')})")
+    return True
+
+
+def lock_holder(root: Path) -> str:
+    owner = _lock_owner(root / ".deploy.lock")
+    if owner.get("by") == "keeper":
+        return f"the keeper (pid {owner.get('pid')}, still restarting the server)"
+    if owner.get("by"):
+        return f"a {owner['by']} (pid {owner.get('pid')}, since {owner.get('at')})"
+    return "a deploy (from a scripts/deploy without the keeper, or just starting)"
+
+
+def take_lock(root: Path, by: str, wait: float = 0) -> bool:
+    """Take `<root>/.deploy.lock` for `by` (deploy, stop or keeper). A lock the keeper holds is waited for, up to
+    `wait` seconds; one held by a deploy or a stop, or still held after the wait, is refused (False). An abandoned
+    lock is cleared and the lock taken again."""
+    lock = root / ".deploy.lock"
+    deadline = time.monotonic() + wait
+    waiting = False
+    while True:
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            pass
+        if clear_abandoned(lock):
+            continue
+        owner = _lock_owner(lock)
+        try:
+            young = time.time() - lock.stat().st_mtime < 2
+        except OSError:
+            continue                                      # released between the two looks: try again
+        if (owner.get("by") == "keeper" or (not owner and young)) and time.monotonic() < deadline:
+            if not waiting and owner.get("by") == "keeper":
+                say(f"waiting for the keeper to finish restarting the server (up to {wait:.0f} s)")
+                waiting = True
+            time.sleep(0.2)
+            continue
+        return False
+    try:
+        _atomic_write(lock / "owner.json", json.dumps({"by": by, "pid": os.getpid(), "at": _now()}) + "\n")
+    except BaseException:
+        with_suppress_unlink(lock / "owner.json.tmp")
+        with_suppress_rmdir(lock)
+        raise
+    return True
+
+
+def drop_lock(root: Path) -> None:
+    """Release the lock if this process holds it (one taken over as abandoned belongs to its new holder)."""
+    lock = root / ".deploy.lock"
+    if _lock_owner(lock).get("pid") not in (os.getpid(), None):
+        return
+    with_suppress_unlink(lock / "owner.json")
+    with_suppress_rmdir(lock)
+
+
+def lock_held(root: Path) -> bool:
+    """True while a live holder has the root; an abandoned lock found here is cleared, so that a deploy from before the
+    keeper never inherits a dead holder's owner file."""
+    lock = root / ".deploy.lock"
+    if not lock.exists():
+        return False
+    if not _lock_abandoned(lock, _lock_owner(lock)):
+        return True
+    clear_abandoned(lock)
+    return lock.exists()                                  # a lock taken since is a live holder's
+
+
+# --- the sessions a stop would cut (audit T3) ---------------------------------------------------------------------
+
+
+def _jsonl(path: Path) -> list[dict[str, Any]]:
+    """A JSON-lines file's rows; a line that does not parse (a torn last line) is passed over."""
+    try:
+        text = path.read_text()
+    except OSError:
+        return []
+    rows = []
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _clock(value: Any) -> str:
+    try:
+        when = dt.datetime.fromisoformat(str(value))
+    except ValueError:
+        return str(value)
+    return when.astimezone().strftime("%a %b %-d, %-I:%M:%S %p")
+
+
+def open_sessions(home: Path) -> list[dict[str, Any]]:
+    """The sessions `familiar sessions` lists under the FAMILIAR_HOME `home`, read from their files as it reads them
+    (familiar/sessions.py `session_state`): every session not finally stopped. That is one open (`stopped_at` null:
+    recording, paused, its phone away, asked to end or finishing), or one the server closed (after its grace period or
+    at a shutdown, not asked to end), which reopens when its phone returns. A session.json that cannot be read is
+    passed over, as `familiar sessions` passes it over."""
+    rows = []
+    for realm in SESSION_REALMS:
+        for path in sorted((home / realm / "sessions").glob("*/*/session.json")):
+            try:
+                meta = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(meta, dict):
+                continue
+            if meta.get("stopped_at") is None:
+                state = "open"
+            else:
+                stops = [e for e in _jsonl(path.parent / "events.jsonl") if e.get("kind") == "stopped"]
+                if (meta.get("end_asked") or meta.get("canon") != SESSION_CANON or not stops
+                        or stops[-1].get("reason") not in REOPENS):
+                    continue
+                state = CLOSED_BY_SERVER
+            try:
+                mtime: float | None = (path.parent / "audio.pcm").stat().st_mtime
+            except OSError:
+                mtime = None
+            written = dt.datetime.fromtimestamp(mtime).astimezone().isoformat(timespec="seconds") if mtime else None
+            rows.append({"session_id": str(meta.get("session_id") or path.parent.name), "realm": realm,
+                         "state": state, "started_at": meta.get("started_at"), "audio_written_at": written})
+    return rows
+
+
+def _session_home(home: str) -> Path:
+    return Path(os.path.expanduser(home)).resolve()
+
+
+def session_homes(root: Path, home: str | None) -> list[Path]:
+    """Where the sessions a deploy or stop could cut live: the FAMILIAR_HOME of the server this root runs (from
+    deploy.json, when the root has been deployed) and, in addition, the one this call names (`home`), when it names
+    one. A deploy.json that names no home is a server on ~/.familiar, serve.sh's default, as the keeper and the archive
+    read it (audit F2): never the caller's FAMILIAR_HOME, so a scratch home exported in the caller's shell cannot hide
+    the live server's sessions."""
+    homes = []
+    if (root / "deploy.json").exists():
+        homes.append(_session_home(_read_json(root / "deploy.json").get("home") or "~/.familiar"))
+    if home:
+        homes.append(_session_home(home))
+    return list(dict.fromkeys(homes))
+
+
+def refuse_open_sessions(root: Path, p: dict[str, Any]) -> None:
+    """(audit T3) Never deploy or stop while a session is open: when `familiar sessions` would list one under a home
+    `session_homes` names, a deploy or `--stop` is refused (exit 7) before anything is changed, naming each session,
+    unless it was forced (`--force`; a `--remote` call's params: `"force": true`), which names them and goes on."""
+    homes = session_homes(root, p.get("home"))
+    found = [r for h in homes for r in open_sessions(h)]
+    if not found:
+        return
+    deploying = p["op"] == "deploy"
+    listed = "\n".join(
+        f"  {r['session_id']} · {r['realm']} · {r['state']} · started {_clock(r['started_at'])}"
+        + (f" · audio last written {_clock(r['audio_written_at'])}" if r["audio_written_at"] else " · no audio file")
+        for r in found)
+    one = len(found) == 1
+    it, whose = ("it", "its") if one else ("them", "each one's")
+    count = f"{len(found)} session{'' if one else 's'} open under {', '.join(str(h) for h in homes)}"
+    if p.get("force"):
+        say(f"--force: {'deploying' if deploying else 'stopping'} with {count}:\n{listed}")
+        return
+    # (audit F3) A session closed by the server stays listed until its phone returns, which may be never: name the way
+    # to end one, for those alone. A session that is open (recording, paused, away, finishing) is never offered it.
+    stale = [r["session_id"] for r in found if r["state"] == CLOSED_BY_SERVER]
+    ending = (f"\nIf you know a session closed by the server is over (its phone will not come back), end it on Atlas "
+              f"with `familiar stop <id>` (cd {root}/current && uv run familiar stop <id>): only "
+              f"{', '.join(stale)}, never a session that is recording." if stale else "")
+    raise Failed(
+        f"refused: {count}, as `familiar sessions` lists {it}; {'deploying' if deploying else 'stopping the server'} "
+        f"now would cut {it}, so nothing was {'changed' if deploying else 'stopped'}:\n{listed}\n"
+        f"Wait until {'it ends' if one else 'they end'} (`familiar sessions` on Atlas shows {whose} state), or "
+        f"{'deploy' if deploying else 'stop'} anyway: scripts/deploy "
+        f"{'' if deploying else '--stop '}--force (a --remote call: \"force\": true in its params).{ending}",
+        EXIT_SESSIONS_OPEN)
+
+
+# --- the server ----------------------------------------------------------------------------------------------------
+
+
+def stop_servers(root: Path) -> list[int]:
+    """Stop the server and the uv wrapper named in the root's PID files, by PID, each only if its command names the
+    root. The server goes first (it finalizes its open sessions on SIGTERM). Returns the PIDs stopped."""
+    stopped = []
+    for name in ("server.pid", "serve.pid"):
+        pid = _read_pid(root / name)
+        if pid is None or not _ours(pid, root):
+            continue
+        os.kill(pid, signal.SIGTERM)
+        deadline = time.monotonic() + STOP_TIMEOUT
+        while _pid_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        if _pid_alive(pid):
+            say(f"pid {pid} ignored SIGTERM for {STOP_TIMEOUT} s; killing it")
+            os.kill(pid, signal.SIGKILL)
+        stopped.append(pid)
+    for name in ("server.pid", "serve.pid", "ready.json"):
+        with_suppress_unlink(root / name)
+    return stopped
+
+
+def healthy(port: int, pid: int | None) -> bool:
+    if pid is None or _listener(port) != pid:
+        return False
+    cp = _run(["curl", "-sS", "--fail", "--max-time", "5", "-o", "/dev/null", f"https://{HOST}:{port}/healthz"],
+              capture_output=True)
+    return cp.returncode == 0
+
+
+def status(root: Path, port: int) -> dict[str, Any]:
+    meta = _read_json(root / "deploy.json")
+    port = int(meta.get("port") or port)
+    pid = _read_pid(root / "server.pid")
+    pid = pid if _ours(pid, root) else None
+    return {"ref": meta.get("ref"), "sha": meta.get("sha"), "pid": pid, "port": port, "url": f"https://{HOST}:{port}/",
+            "started_at": meta.get("started_at"), "healthy": healthy(port, pid), "keeper": keeper_status(root),
+            "archive": archive_status(root)}
+
+
+def _tail(path: Path, lines: int = 15) -> str:
+    try:
+        return "\n".join(path.read_text(errors="replace").splitlines()[-lines:])
+    except OSError:
+        return ""
+
+
+def serve_env() -> dict[str, str]:
+    """The FAMILIAR_* settings this deploy starts the server with (beyond port and home), kept in deploy.json so a
+    keeper restart starts it the same way. A name that reads like a secret is never written there (the API key lives
+    in the file FAMILIAR_KEY_FILE names)."""
+    secret = re.compile(r"KEY|TOKEN|SECRET|PASSWORD")
+    return {k: v for k, v in os.environ.items() if k.startswith("FAMILIAR_") and k not in ("FAMILIAR_PORT",
+            "FAMILIAR_HOME") and (k.endswith("_FILE") or not secret.search(k))}
+
+
+def start_server(root: Path, port: int, home: str | None, settings: dict[str, str] | None = None) -> int:
+    """Run serve.sh and wait for the server's ready file; returns the server's PID (written to server.pid). serve.sh
+    runs in a session of its own, so the server outlives whatever started it (a deploy's ssh, a keeper's agent).
+    *(w18)* The default root's server copies to the nightly archive's destination unless the deploy named another
+    (`archive_defaults`)."""
+    env = _env()
+    env.update(settings or {})
+    for name, value in archive_defaults(root).items():
+        env.setdefault(name, value)
+    env["FAMILIAR_PORT"] = str(port)
+    if home:
+        env["FAMILIAR_HOME"] = home
+    with_suppress_unlink(root / "ready.json")
+    with (root / "serve.log").open("a") as log:          # not the caller's stderr: an ssh that drops must not end it
+        cp = subprocess.run(["/bin/bash", str(root / "serve.sh")], env=env, cwd=root, stdin=subprocess.DEVNULL,
+                            stdout=log, stderr=log, check=False, timeout=60, start_new_session=True)
+    if cp.returncode != 0:
+        raise Failed(f"serve.sh exited {cp.returncode}:\n{_tail(root / 'serve.log', 3)}", 5)
+    wrapper = _read_pid(root / "serve.pid")
+    deadline = time.monotonic() + READY_TIMEOUT
+    while time.monotonic() < deadline:
+        if (root / "ready.json").exists():
+            try:
+                pid = int(json.loads((root / "ready.json").read_text())["pid"])
+            except (OSError, ValueError, KeyError, TypeError):
+                time.sleep(0.2)
+                continue
+            _atomic_write(root / "server.pid", f"{pid}\n")
+            return pid
+        if wrapper is not None and not _pid_alive(wrapper):
+            raise Failed(f"the server exited before it was ready:\n{_tail(root / 'serve.log')}", 5)
+        time.sleep(0.3)
+    raise Failed(f"the server was not ready in {READY_TIMEOUT} s:\n{_tail(root / 'serve.log')}", 5)
+
+
+def verify(app: Path, port: int) -> None:
+    """GET / serves the ref's own panel, byte for byte (a ref without a panel gets the server's HTTP 200 fallback, which
+    does not count), and /ws answers a `watch`. A probe that cannot finish in time is a failure, not an exception."""
+    panel = app / "familiar" / "panel" / "index.html"
+    try:
+        want = panel.read_bytes()
+    except OSError:
+        raise Failed(f"the ref has no panel at {panel.relative_to(app)}", 5) from None
+    cp = _run(["curl", "-sS", "--fail", "--max-time", "15", f"https://{HOST}:{port}/"], capture_output=True)
+    if cp.returncode != 0:
+        raise Failed(f"GET / on port {port} failed: {cp.stderr.decode(errors='replace').strip()[-200:]}", 5)
+    if cp.stdout != want:
+        raise Failed(f"GET / on port {port} did not serve the ref's panel ({len(cp.stdout)} bytes, not {len(want)})", 5)
+    try:
+        cp = subprocess.run([str(app / ".venv" / "bin" / "python"), "-c", WS_PROBE, f"wss://{HOST}:{port}/ws"],
+                            env=_env(), capture_output=True, text=True, check=False, timeout=60)
+    except subprocess.TimeoutExpired:
+        raise Failed(f"/ws on port {port} did not answer a `watch` in 60 s", 5) from None
+    try:
+        answer = json.loads(cp.stdout)
+    except ValueError:
+        answer = {}
+    if not isinstance(answer, dict) or answer.get("code") != "unknown_session":
+        raise Failed(f"/ws on port {port} did not answer a `watch`: {(cp.stdout + cp.stderr).strip()[-200:]}", 5)
+
+
+def sync_app(root: Path, app: Path, tar: BinaryIO | None) -> None:
+    """The ref's tree in `app`, synced; an app folder that is not complete is removed, never left half there."""
+    if (app / ".synced").exists():
+        if tar is not None:
+            while tar.read(1 << 20):
+                pass                                      # the archive is not needed: the folder is the sha's
+        return
+    shutil.rmtree(app, ignore_errors=True)
+    app.mkdir(parents=True)
+    try:
+        if tar is None:
+            raise Failed("no archive to extract", 3)
+        cp = subprocess.run(["tar", "-x", "-f", "-", "-C", str(app)], stdin=tar, check=False, capture_output=True)
+        if cp.returncode != 0:
+            raise Failed(f"could not extract the archive: {cp.stderr.decode(errors='replace').strip()[-300:]}", 3)
+        say(f"uv sync --frozen in {app}")
+        cp = subprocess.run(["uv", "sync", "--frozen"], cwd=app, env=_env(), stdout=sys.stderr, stderr=sys.stderr,
+                            check=False)
+        if cp.returncode != 0:
+            raise Failed(f"uv sync --frozen failed (exit {cp.returncode}); the running app is untouched", 3)
+        (app / ".synced").write_text(app.name + "\n")
+    except BaseException:
+        shutil.rmtree(app, ignore_errors=True)
+        raise
+
+
+def _managed(p: Path) -> bool:
+    """A release this script made: `app-<12 hex>` holding the `.synced` mark that names itself. Anything else under the
+    root (`app-backup`, an operator's copy) is not ours to delete."""
+    if not re.fullmatch(r"app-[0-9a-f]{12}", p.name) or p.is_symlink() or not p.is_dir():
+        return False
+    try:
+        return (p / ".synced").read_text().strip() == p.name
+    except OSError:
+        return False
+
+
+def prune(root: Path, keep_names: set[str]) -> None:
+    apps = sorted((p for p in root.glob("app-*") if _managed(p)), key=lambda p: p.stat().st_mtime, reverse=True)
+    for p in apps[KEEP_APPS:]:
+        if p.name not in keep_names:
+            shutil.rmtree(p, ignore_errors=True)
+
+
+# --- the keeper's agent ----------------------------------------------------------------------------------------------
+
+
+def default_root() -> Path:
+    return Path(os.path.expanduser(DEFAULT_ROOT)).resolve()
+
+
+def keeper_label(root: Path) -> str:
+    if root == default_root():
+        return KEEPER_LABEL
+    return f"{KEEPER_LABEL}.root-{hashlib.sha256(str(root).encode()).hexdigest()[:10]}"
+
+
+def keeper_plist_path(root: Path) -> Path:
+    """The default root's agent is loaded at login; any other root's is not (a scratch deploy never outlives a boot)."""
+    if root == default_root():
+        return Path.home() / "Library" / "LaunchAgents" / f"{KEEPER_LABEL}.plist"
+    return root / "keeper.plist"
+
+
+def _domain() -> str:
+    return f"gui/{os.getuid()}"
+
+
+def _launchd(label: str) -> dict[str, Any]:
+    """Whether launchd has the agent loaded, and its PID when it runs."""
+    cp = _run(["launchctl", "print", f"{_domain()}/{label}"], capture_output=True, text=True)
+    if cp.returncode != 0:
+        return {"loaded": False, "pid": None}
+    found = re.search(r"^\tpid = (\d+)$", cp.stdout, re.M)
+    return {"loaded": True, "pid": int(found.group(1)) if found else None}
+
+
+def _named(label: str, argv: list[str]) -> str | None:
+    """The named launcher (NAMED_MANIFEST) for this label when it execs exactly `argv`, so a deploy keeps the job's
+    name (Login Items lists it as itself, not as python3)."""
+    if not NAMED_MANIFEST:
+        return None
+    entry = _read_json(Path(os.path.expanduser(NAMED_MANIFEST))).get(label)
+    if not isinstance(entry, dict):
+        return None
+    launcher = entry.get("launcher")
+    return launcher if entry.get("command") == argv and launcher and Path(launcher).is_file() else None
+
+
+def keeper_plist(root: Path, label: str) -> dict[str, Any]:
+    """No ProcessType Background (its whole tree would run on the efficiency cores): Interactive, as for an app, so the
+    server the keeper starts runs at the priority a server started over ssh does."""
+    script = root / "keeper.py"
+    argv = [KEEPER_PYTHON, "-B", str(script), "--keep", str(root)]
+    launcher = _named(label, argv)
+    return {
+        "Label": label,
+        "ProgramArguments": [launcher] if launcher else argv,
+        "WorkingDirectory": str(root),
+        "EnvironmentVariables": {"PATH": os.path.expandvars(TOOLS_PATH) + ":/usr/bin:/bin:/usr/sbin:/sbin",
+                                 "LANG": "en_US.UTF-8"},
+        "RunAtLoad": True,
+        "KeepAlive": {"PathState": {str(script): True}},
+        "ProcessType": "Interactive",
+        "AbandonProcessGroup": True,
+        "StandardOutPath": str(root / "keeper.out"),
+        "StandardErrorPath": str(root / "keeper.out"),
+    }
+
+
+def keeper_status(root: Path) -> dict[str, Any]:
+    label, path = keeper_label(root), keeper_plist_path(root)
+    job = _launchd(label)
+    beat = _read_json(root / "keeper.json")
+    try:
+        age = time.time() - (root / "keeper.json").stat().st_mtime
+    except OSError:
+        age = None
+    pid = job["pid"]
+    alive = bool(pid and _pid_alive(pid) and beat.get("pid") == pid and age is not None and age <= KEEPER_STALE)
+    digest = _digest(root / "keeper.py")
+    try:
+        program = plistlib.loads(path.read_bytes()).get("ProgramArguments") or []
+    except (OSError, ValueError, plistlib.InvalidFileException, AttributeError):
+        program = []
+    return {"label": label, "plist": str(path), "installed": path.exists(), "persistent": path.parent != root,
+            "named": len(program) == 1, "loaded": job["loaded"], "pid": pid, "alive": alive,
+            "digest": digest, "running_digest": beat.get("digest"), "current": alive and beat.get("digest") == digest,
+            "state": beat.get("state") if alive else None, "restarts": beat.get("restarts"),
+            "last_restart": beat.get("last_restart")}
+
+
+def _bootout(label: str) -> None:
+    """Unload the agent and wait until it and its process are gone (bootout returns before a KeepAlive job exits). An
+    agent launchd still has loaded is an error: killing its process would only have launchd start it again."""
+    pid = _launchd(label)["pid"]
+    cp = _run(["launchctl", "bootout", f"{_domain()}/{label}"], capture_output=True, text=True)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and (_launchd(label)["loaded"] or (pid and _pid_alive(pid))):
+        time.sleep(0.2)
+    if _launchd(label)["loaded"]:
+        raise Failed(f"launchctl bootout {label} left it loaded: {cp.stderr.strip() or cp.returncode}", 6)
+    if pid and _pid_alive(pid):
+        os.kill(pid, signal.SIGKILL)
+
+
+def _bootstrap(path: Path) -> None:
+    for attempt in range(3):
+        cp = _run(["launchctl", "bootstrap", _domain(), str(path)], capture_output=True, text=True)
+        if cp.returncode == 0:
+            return
+        time.sleep(1 + attempt)
+    raise Failed(f"launchctl bootstrap {path} failed: {cp.stderr.strip() or cp.returncode}", 6)
+
+
+def install_keeper(root: Path, source: str) -> dict[str, Any]:
+    """Put this program at <root>/keeper.py, verified by digest, and have its agent run it. An agent already running
+    that digest from that plist is left alone; otherwise it is reloaded (the caller holds the lock, so the new keeper
+    waits for the deploy to finish). Returns the keeper's status once it reports the digest."""
+    data = source.encode()
+    digest = hashlib.sha256(data).hexdigest()
+    script = root / "keeper.py"
+    if _digest(script) != digest:
+        _atomic_write(script, data, 0o644)
+    if _digest(script) != digest:
+        raise Failed(f"{script} does not hold this deploy's keeper (digest mismatch)", 6)
+    label, path = keeper_label(root), keeper_plist_path(root)
+    blob = plistlib.dumps(keeper_plist(root, label))
+    now = keeper_status(root)
+    if path.exists() and path.read_bytes() == blob and now["current"]:
+        return now
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or path.read_bytes() != blob:
+        _atomic_write(path, blob, 0o644)
+    _bootout(label)
+    _bootstrap(path)
+    deadline = time.monotonic() + KEEPER_START
+    while time.monotonic() < deadline:
+        now = keeper_status(root)
+        if now["current"]:
+            return now
+        time.sleep(0.3)
+    raise Failed(f"the keeper {label} did not report digest {digest[:12]} in {KEEPER_START} s:\n"
+                 f"{_tail(root / 'keeper.out')}", 6)
+
+
+def uninstall_keeper(root: Path) -> None:
+    _bootout(keeper_label(root))
+    with_suppress_unlink(keeper_plist_path(root))
+    with_suppress_unlink(root / "keeper.json")
+
+
+def own_source() -> str:
+    """This program's text, to install as the keeper: the file when run from one, else the `-c` text it came as."""
+    path = globals().get("__file__")
+    if path:
+        return Path(path).read_text()
+    argv = list(getattr(sys, "orig_argv", []))
+    if "-c" in argv[:-1]:
+        return argv[argv.index("-c") + 1]
+    raise Failed("cannot read this program's source to install the keeper (needs Python 3.10 or later on Atlas)", 6)
+
+
+# --- the nightly archive: `python3 <root>/keeper.py --archive <root>`, run by its agent at ARCHIVE_AT *(w11)* ---------
+
+
+def archive_label(root: Path) -> str:
+    if root == default_root():
+        return ARCHIVE_LABEL
+    return f"{ARCHIVE_LABEL}.root-{hashlib.sha256(str(root).encode()).hexdigest()[:10]}"
+
+
+def archive_plist_path(root: Path) -> Path:
+    if root == default_root():
+        return Path.home() / "Library" / "LaunchAgents" / f"{ARCHIVE_LABEL}.plist"
+    return root / "archive.plist"
+
+
+def archive_plist(root: Path, label: str) -> dict[str, Any]:
+    """Once a night, never at load: a deploy or a login starts no copy. A night Atlas sleeps through runs on waking;
+    one it is off for is caught up by the next, which copies whatever is due."""
+    argv = [KEEPER_PYTHON, "-B", str(root / "keeper.py"), "--archive", str(root)]
+    launcher = _named(label, argv)
+    return {
+        "Label": label,
+        "ProgramArguments": [launcher] if launcher else argv,
+        "WorkingDirectory": str(root),
+        "EnvironmentVariables": {"PATH": os.path.expandvars(TOOLS_PATH) + ":/usr/bin:/bin:/usr/sbin:/sbin",
+                                 "LANG": "en_US.UTF-8"},
+        "StartCalendarInterval": dict(ARCHIVE_AT),
+        "Nice": 10,
+        "StandardOutPath": str(root / "archive.out"),
+        "StandardErrorPath": str(root / "archive.out"),
+    }
+
+
+def archive_defaults(root: Path) -> dict[str, str]:
+    """The root's archive destination when its deploy names none: ARCHIVE_DEST, as root, for the default root alone
+    (a scratch root's test sessions never reach the real archive). *(w18)* Its server takes the same, for the copies
+    it makes at each stop and every 90 minutes of an open session (FAMILIAR_ARCHIVE_LIVE, on in serve.sh)."""
+    return {"FAMILIAR_ARCHIVE_DEST": ARCHIVE_DEST, "FAMILIAR_ARCHIVE_SUDO": "1"} if root == default_root() else {}
+
+
+def archive_settings(root: Path, meta: dict[str, Any]) -> dict[str, str]:
+    """The deploy's FAMILIAR_HOME and FAMILIAR_* settings, as its server has them. Only the default root copies to
+    ARCHIVE_DEST unless its deploy said otherwise: a scratch root's test sessions never reach the real archive."""
+    settings = {**(meta.get("env") or {}), "FAMILIAR_HOME": meta.get("home") or os.path.expanduser("~/.familiar")}
+    for name, value in archive_defaults(root).items():
+        settings.setdefault(name, value)
+    return settings
+
+
+def archive_env(root: Path, meta: dict[str, Any]) -> dict[str, str]:
+    """The tools' environment with the deploy's settings and no other FAMILIAR_* (a run by hand does as the agent)."""
+    env = {k: v for k, v in _env().items() if not k.startswith("FAMILIAR_")}
+    env.update(archive_settings(root, meta))
+    return env
+
+
+def archive_status(root: Path) -> dict[str, Any]:
+    label, path = archive_label(root), archive_plist_path(root)
+    runs = _read_json(root / "archive.json")
+    last, good = runs.get("last"), runs.get("last_ok")
+    try:
+        since = dt.datetime.fromisoformat(str((good or {}).get("finished_at"))).timestamp()
+    except ValueError:
+        try:
+            since = path.stat().st_mtime                 # never a good run: count from the agent's install
+        except OSError:
+            since = None
+    dest = archive_settings(root, _read_json(root / "deploy.json")).get("FAMILIAR_ARCHIVE_DEST")
+    return {"label": label, "plist": str(path), "installed": path.exists(), "loaded": _launchd(label)["loaded"],
+            "at": f"{ARCHIVE_AT['Hour']:02d}:{ARCHIVE_AT['Minute']:02d}", "dest": dest, "last": last,
+            "last_ok_at": (good or {}).get("finished_at"),
+            "overdue": since is not None and time.time() - since > ARCHIVE_OVERDUE}
+
+
+def install_archive(root: Path) -> dict[str, Any]:
+    """The nightly archive's agent, loaded; one already loaded from this plist is left alone, and so is one copying
+    right now (a reload would stop the copy): its new plist is written by the next deploy."""
+    label, path = archive_label(root), archive_plist_path(root)
+    blob = plistlib.dumps(archive_plist(root, label))
+    job = _launchd(label)
+    if job["loaded"] and (job["pid"] or (path.exists() and path.read_bytes() == blob)):
+        if job["pid"] and (not path.exists() or path.read_bytes() != blob):
+            say(f"the nightly archive is copying (pid {job['pid']}); its agent is reloaded at the next deploy")
+        return archive_status(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(path, blob, 0o644)
+    _bootout(label)
+    _bootstrap(path)
+    if not _launchd(label)["loaded"]:
+        raise Failed(f"the nightly archive {label} is not loaded after bootstrap", 6)
+    return archive_status(root)
+
+
+def uninstall_archive(root: Path) -> None:
+    _bootout(archive_label(root))
+    with_suppress_unlink(archive_plist_path(root))
+
+
+def archive_main(root_arg: str) -> int:
+    """One nightly run: the deployed app's `familiar archive --due`, recorded in <root>/archive.log (a JSON line per
+    run) and <root>/archive.json (the last run and the last good one). Exits as the copy did."""
+    root = Path(root_arg).resolve()
+    t0 = time.monotonic()
+    record: dict[str, Any] = {"at": _now(), "ok": False}
+    try:
+        meta = _read_json(root / "deploy.json")
+        sha = str(meta.get("sha") or "")
+        app = root / f"app-{sha[:12]}"
+        if not sha or not _managed(app):
+            raise Failed(f"nothing deployed to run under {root} (deploy.json names {sha[:12] or 'no app'})")
+        env = archive_env(root, meta)
+        record.update(sha=sha[:12], dest=env.get("FAMILIAR_ARCHIVE_DEST"))
+        if not env.get("FAMILIAR_ARCHIVE_DEST"):
+            raise Failed("no FAMILIAR_ARCHIVE_DEST in this root's deploy (only the default root has a default)")
+        proc = subprocess.Popen([str(app / ".venv" / "bin" / "python"), "-m", "familiar", "archive", "--due"],
+                                cwd=app, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def stopped(*_: Any) -> None:                     # launchd's bootout (a --stop, a reload): the run is logged
+            record["interrupted"] = True
+            proc.terminate()
+
+        signal.signal(signal.SIGTERM, stopped)
+        try:
+            out, err = proc.communicate(timeout=ARCHIVE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, err = proc.communicate()
+            err += f"\nthe copy did not finish in {ARCHIVE_TIMEOUT} s"
+        lines = [ln for ln in out.splitlines() if ln.startswith("{")]
+        try:
+            record["result"] = json.loads(lines[-1]) if lines else None
+        except ValueError:
+            record["result"] = None
+        record.update(ok=proc.returncode == 0 and not record.get("interrupted"), exit=proc.returncode)
+        if not record["ok"]:
+            record["error"] = ("interrupted by SIGTERM (a --stop, a reload or a logout)\n" if record.get("interrupted")
+                               else "") + err.strip()[-1500:]
+    except (Failed, OSError) as exc:
+        record["error"] = str(exc)[-1500:]
+    record.update(finished_at=_now(), took_s=round(time.monotonic() - t0, 1))
+    with (root / "archive.log").open("a") as fh:
+        fh.write(json.dumps(record) + "\n")
+    previous = _read_json(root / "archive.json")
+    tmp = root / f"archive.json.{os.getpid()}.tmp"          # a run by hand beside launchd's never shares a temp file
+    tmp.write_text(json.dumps({"last": record, "last_ok": record if record["ok"] else previous.get("last_ok")}) + "\n")
+    os.replace(tmp, root / "archive.json")
+    print(json.dumps(record), flush=True)
+    return 0 if record["ok"] else 1
+
+
+# --- the keeper: `python3 <root>/keeper.py --keep <root>`, run by its agent -----------------------------------------
+
+
+class Keeper:
+    """Brings the root's server back when it is gone. It acts only on a root that has been deployed (deploy.json) and
+    only under the root's lock, so a deploy, a stop or a rollback is never raced; it stops nothing that is serving, and
+    adopts a listener on the port whose command names the root. Before a restart it points `current` back at the last
+    deploy that was verified (a deploy cut off mid-way leaves `current` on an app nobody checked). Events go to
+    <root>/keeper.log, one JSON line each; <root>/keeper.json is its heartbeat."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.digest = _digest(Path(__file__)) if globals().get("__file__") else None
+        self.started_at = _now()
+        self.state = "starting"
+        self.known: int | None = None
+        self.verified = 0.0
+        self.restarts = 0
+        self.last_restart: dict[str, Any] | None = None
+        self.backoff = KEEP_BACKOFF[0]
+        self.next_try = 0.0
+        self.beat_at = 0.0
+        self.noted: tuple[Any, ...] = ()
+        self.stopping = False
+
+    def log(self, event: str, **fields: Any) -> None:
+        with (self.root / "keeper.log").open("a") as fh:
+            fh.write(json.dumps({"at": _now(), "event": event, **fields}) + "\n")
+
+    def note(self, *key: Any, **fields: Any) -> None:
+        """Log a condition once, not every few seconds while it lasts."""
+        if key != self.noted:
+            self.noted = tuple(key)
+            self.log(str(key[0]), **fields)
+
+    def set(self, state: str) -> None:
+        if state != self.state:
+            self.state = state
+            if state in ("serving", "deploying", "idle"):
+                self.note(state)
+            self.beat(force=True)
+
+    def beat(self, force: bool = False) -> None:
+        if not force and time.monotonic() - self.beat_at < KEEP_BEAT:
+            return
+        self.beat_at = time.monotonic()
+        _atomic_write(self.root / "keeper.json", json.dumps({
+            "pid": os.getpid(), "digest": self.digest, "root": str(self.root), "started_at": self.started_at,
+            "checked_at": _now(), "state": self.state, "server_pid": self.known, "restarts": self.restarts,
+            "last_restart": self.last_restart}) + "\n")
+
+    def found(self, pid: int) -> None:
+        """A server of this root's is up: whatever failed before is over."""
+        self.known, self.verified = pid, time.monotonic()
+        self.backoff, self.next_try = KEEP_BACKOFF[0], 0.0
+        self.set("serving")
+
+    def tick(self) -> None:
+        """Down means server.pid names no live server of this root's: a missing listener alone never stops a server
+        (a slow `lsof` on a loaded machine must not cost a session), and a server finishing its sessions after a
+        SIGTERM is waited for by stop_servers before the new one starts."""
+        if not _read_json(self.root / "deploy.json").get("sha"):
+            return self.set("idle")                       # nothing deployed here yet
+        if lock_held(self.root):
+            return self.set("deploying")                  # a deploy, a stop or a rollback has the root
+        pid = _read_pid(self.root / "server.pid")
+        if pid is not None and pid == self.known and _pid_alive(pid) and time.monotonic() - self.verified < KEEP_VERIFY:
+            return self.set("serving")
+        if _ours(pid, self.root):
+            return self.found(pid)
+        self.known = None
+        if time.monotonic() < self.next_try:
+            return
+        if not take_lock(self.root, "keeper"):
+            return self.set("deploying")
+        try:
+            meta = _read_json(self.root / "deploy.json")  # read again under the lock: a deploy may just have finished
+            port = int(meta.get("port") or DEFAULT_PORT)
+            pid = _read_pid(self.root / "server.pid")
+            if _ours(pid, self.root):
+                return self.found(pid)
+            held = _listener(port)
+            if held is not None and _ours(held, self.root):
+                _atomic_write(self.root / "server.pid", f"{held}\n")
+                self.log("adopted", pid=held, port=port)
+                return self.found(held)
+            if held is not None:
+                self.note("port_held", held, port=port, pid=held, command=_command(held)[:300])
+                self.next_try = time.monotonic() + KEEP_BACKOFF[0]
+                return self.set("blocked")
+            self.restart(pid, port, meta)
+        finally:
+            drop_lock(self.root)
+
+    def verified_app(self, meta: dict[str, Any]) -> None:
+        """Point `current` at the app deploy.json names, when that is not where it points."""
+        app = f"app-{str(meta.get('sha'))[:12]}"
+        link = self.root / "current"
+        target = os.readlink(link) if link.is_symlink() else None
+        if target != app and _managed(self.root / app):
+            _repoint(self.root, app)
+            self.log("repointed", current=app, was=target)
+
+    def restart(self, old: int | None, port: int, meta: dict[str, Any]) -> None:
+        reason = "no server.pid" if old is None else f"server pid {old} is gone"
+        self.set("restarting")
+        self.log("restarting", reason=reason, sha=meta.get("sha"), port=port)
+        started = time.monotonic()
+        try:
+            stop_servers(self.root)                       # what is left of ours (a wrapper whose server died)
+            self.verified_app(meta)
+            pid = start_server(self.root, port, meta.get("home"), meta.get("env") or {})
+        except (Failed, subprocess.TimeoutExpired, OSError) as exc:
+            self.log("restart_failed", error=str(exc)[-800:], retry_in_s=self.backoff)
+            self.next_try = time.monotonic() + self.backoff
+            self.backoff = min(self.backoff * 2, KEEP_BACKOFF[1])
+            return self.set("backoff")
+        took = round(time.monotonic() - started, 1)
+        self.restarts += 1
+        self.last_restart = {"at": _now(), "pid": pid, "took_s": took, "reason": reason}
+        self.log("restarted", pid=pid, took_s=took, sha=meta.get("sha"), port=port)
+        self.noted = ("serving",)
+        self.found(pid)
+
+
+def keep_main(root_arg: str) -> int:
+    """The keeper's loop. A SIGTERM (launchd's bootout) is acted on between looks, never inside one, so a stop never
+    leaves the lock half taken or a server started but unrecorded; launchd's SIGKILL after its exit timeout leaves a
+    lock whose holder is gone, which the next deploy or keeper clears."""
+    root = Path(root_arg).resolve()
+    keeper = Keeper(root)
+
+    def stop(*_: Any) -> None:
+        keeper.stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    keeper.log("started", pid=os.getpid(), digest=(keeper.digest or "")[:12])
+    keeper.beat(force=True)
+    while not keeper.stopping:
+        try:
+            keeper.tick()
+        except Exception as exc:                          # one bad look must not end the keeper
+            keeper.note("error", repr(exc), error=repr(exc)[-800:])
+        keeper.beat()
+        until = time.monotonic() + KEEP_INTERVAL
+        while not keeper.stopping and time.monotonic() < until:
+            time.sleep(0.1)
+    keeper.log("stopped", pid=os.getpid())
+    return 0
+
+
+# --- deploy, stop and status on Atlas --------------------------------------------------------------------------------
+
+
+def deploy_remote(p: dict[str, Any], tar: BinaryIO | None) -> int:
+    root, port, sha, ref, home = Path(p["root"]), int(p["port"]), p["sha"], p["ref"], p.get("home")
+    root.mkdir(parents=True, exist_ok=True)
+    root = root.resolve()
+    source = own_source()
+    if not take_lock(root, "deploy", KEEPER_WAIT):
+        raise Failed(f"{lock_holder(root)} holds {root / '.deploy.lock'}; nothing was changed", 4)
+    app = root / f"app-{sha[:12]}"
+    try:
+        sync_app(root, app, tar)
+        refuse_open_sessions(root, p)                     # (audit T3) after the sync, before anything is touched
+        old_pid = _read_pid(root / "server.pid")
+        old_pid = old_pid if _ours(old_pid, root) else None
+        held = _listener(port)
+        if held is not None and held != old_pid:
+            if not _ours(held, root):
+                raise Failed(f"port {port} is held by pid {held}, which is not this root's server; nothing was changed",
+                             4)
+            old_pid = held                                # this root's server, its server.pid lost: stopped as the old one
+            _atomic_write(root / "server.pid", f"{held}\n")
+        prev_target = os.readlink(root / "current") if (root / "current").is_symlink() else None
+        prev_script = (root / "serve.sh").read_text() if (root / "serve.sh").exists() else None
+        prev = _read_json(root / "deploy.json")
+        settings = serve_env()
+        _atomic_write(root / "serve.sh", SERVE_SH, 0o755)
+        _repoint(root, app.name)
+        if old_pid is not None:
+            say(f"stopping the running server (pid {old_pid})")
+        stop_servers(root)
+        try:
+            say(f"starting {ref} ({sha[:12]}) on port {port}")
+            server = start_server(root, port, home, settings)
+            verify(app, port)
+        except Exception as exc:                          # anything that stops the new server counts: roll back
+            say(f"the new server did not come up: {exc if isinstance(exc, Failed) else repr(exc)}")
+            stop_servers(root)
+            if prev_script is not None:
+                _atomic_write(root / "serve.sh", prev_script, 0o755)
+            if prev_target is not None:
+                _repoint(root, prev_target)
+            if old_pid is not None and prev_target is not None:
+                say("restoring the previous app")
+                try:
+                    start_server(root, int(prev.get("port") or port), prev.get("home"), prev.get("env"))
+                except (Failed, subprocess.TimeoutExpired) as again:
+                    say(f"the previous app did not restart either: {again}")
+            raise Failed(f"deploying {ref} failed and was rolled back: {exc}", 5) from None
+        _atomic_write(root / "deploy.json", json.dumps({"ref": ref, "sha": sha, "port": port, "started_at": _now(),
+                                                        "home": home, "env": settings}) + "\n")
+        prune(root, {app.name, prev_target or ""})
+        say(f"deployed {ref} ({sha[:12]}), server pid {server}, https://{HOST}:{port}/")
+        keeper = install_keeper(root, source)
+        say(f"keeper {keeper['label']} (pid {keeper['pid']}, digest {keeper['digest'][:12]}) keeps it"
+            + ("" if keeper["persistent"] else ", until the next reboot"))
+        nightly = install_archive(root)
+        say(f"nightly archive {nightly['label']} at {nightly['at']} to {nightly['dest'] or 'no destination'}")
+        return 0
+    finally:
+        drop_lock(root)
+
+
+def remote_main(p: dict[str, Any], tar: BinaryIO | None) -> int:
+    """The Atlas half: p is {op, root, port, ref, sha, home, force} (`force` false when left out)."""
+    os.environ.update(_env())
+    root = Path(os.path.expanduser(p["root"]))
+    if not root.is_absolute():
+        raise Failed(f"--root must be an absolute path on Atlas (or start with ~), not {p['root']!r}", 2)
+    p = {**p, "root": str(root)}
+    if p["op"] == "status":
+        print(json.dumps(status(root.resolve() if root.is_dir() else root, int(p["port"]))))
+        return 0
+    if p["op"] == "stop":
+        if root.is_dir():
+            root = root.resolve()
+            if not take_lock(root, "stop", KEEPER_WAIT):
+                raise Failed(f"{lock_holder(root)} holds {root / '.deploy.lock'}; nothing was stopped", 4)
+            try:
+                refuse_open_sessions(root, p)             # (audit T3) before the keeper or the server is touched
+                uninstall_keeper(root)
+                uninstall_archive(root)
+                stopped = stop_servers(root)
+            finally:
+                drop_lock(root)
+            say(f"stopped {stopped or 'nothing'}; the keeper {keeper_label(root)} and the nightly archive "
+                f"{archive_label(root)} are removed")
+        return 0
+    return deploy_remote(p, tar)
+
+
+# --- the half that runs where the checkout is ---------------------------------------------------------------------
+
+
+def on_atlas() -> bool:
+    return os.uname().nodename == ATLAS_NODENAME
+
+
+def resolve(repo: Path, ref: str) -> str:
+    cp = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+                        capture_output=True, text=True, check=False)
+    if cp.returncode != 0 or not cp.stdout.strip():
+        raise Failed(f"{ref!r} does not resolve to a commit in {repo}", 2)
+    return cp.stdout.strip()
+
+
+def run_on_atlas(params: dict[str, Any], tar: BinaryIO | None) -> int:
+    """Run the Atlas half here when this is Atlas, else over ssh with this file's source as the program."""
+    if on_atlas():
+        return remote_main(params, tar)
+    source = Path(__file__).read_text()
+    command = (f'export PATH={TOOLS_PATH}:$PATH; python3 -c {shlex.quote(source)} --remote '
+               f'{shlex.quote(json.dumps(params))}')
+    return subprocess.run(["ssh", "-o", "BatchMode=yes", "atlas", command], stdin=tar if tar is not None else
+                          subprocess.DEVNULL, check=False).returncode
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="scripts/deploy", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--ref", default="origin/main", help="what to deploy (default origin/main)")
+    ap.add_argument("--root", default=DEFAULT_ROOT, help=f"deploy folder on Atlas (default {DEFAULT_ROOT})")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to serve on (default {DEFAULT_PORT})")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--status", action="store_true", help="print one JSON object about the deployed app and keeper")
+    mode.add_argument("--stop", action="store_true", help="remove the keeper, stop the deployed server, free its port")
+    ap.add_argument("--force", action="store_true",
+                    help="deploy or stop even while `familiar sessions` lists a session (they are refused, exit 7)")
+    args = ap.parse_args(argv)
+    params: dict[str, Any] = {"op": "status" if args.status else "stop" if args.stop else "deploy", "root": args.root,
+                              "port": args.port, "ref": args.ref, "home": os.environ.get("FAMILIAR_HOME") or None,
+                              "force": args.force}
+    try:
+        if params["op"] != "deploy":
+            return run_on_atlas(params, None)
+        repo = Path(__file__).resolve().parent.parent
+        params["sha"] = resolve(repo, args.ref)
+        archive = subprocess.Popen(["git", "-C", str(repo), "archive", "--format=tar", params["sha"]],
+                                   stdout=subprocess.PIPE)
+        try:
+            return run_on_atlas(params, archive.stdout)
+        finally:
+            if archive.stdout is not None:
+                archive.stdout.close()
+            archive.wait()
+    except Failed as exc:
+        print(f"deploy: {exc}", file=sys.stderr)
+        return exc.code
+
+
+def remote_entry(raw: str) -> int:
+    try:
+        return remote_main(json.loads(raw), sys.stdin.buffer)
+    except Failed as exc:
+        print(f"deploy: {exc}", file=sys.stderr)
+        return exc.code
+
+
+if __name__ == "__main__":
+    if sys.argv[:2] == ["-c", "--remote"]:      # the source sent over ssh: `python3 -c <source> --remote <json>`
+        sys.exit(remote_entry(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--keep":   # the keeper, run by its agent: `keeper.py --keep <root>`
+        sys.exit(keep_main(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--archive":   # the nightly copy: `keeper.py --archive <root>`
+        sys.exit(archive_main(sys.argv[2]))
+    sys.exit(main(sys.argv[1:]))

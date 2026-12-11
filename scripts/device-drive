@@ -1,0 +1,967 @@
+#!/usr/bin/env python3
+"""The iPhone app's UI checks on the real phone: Hoplite 17 over USB to the Mac it is plugged into (Hyperion), against
+the test server on Atlas (:8797), never the standing one (:8795). Atin's own Familiar (com.gregorovich.familiar), its
+settings, its data and its server are never touched: the checks drive a probe build of the same app under its own
+bundle id, which is removed again at the end, pass or fail. The same build and checks run on a simulator on Atlas
+first (`--sim`), against a scripted room of their own.
+
+    scripts/device-drive                   every run below on the phone, then the probe removed (about 7 min)
+    scripts/device-drive --only a0,a4      some of them
+    scripts/device-drive --app-ref REF     the app and checks/ios as at REF (a commit, a branch, a tree id), not as in
+                                           this working tree; ios/device/ and this script always this tree's
+    scripts/device-drive --sim             the same runs on a simulator on Atlas (checks/on_atlas.sh, a phone lane):
+                                           no phone, no test server (ios/device/sim.py)
+    scripts/device-drive --port 8798       against the scripted room on that port of Atlas (or --server <wss URL>)
+    scripts/device-drive --wait 15         first wait up to 15 min for the phone to be connected and unlocked
+    scripts/device-drive --voice           a line is said aloud (silent by default, as the simulator checks are)
+    scripts/device-drive --screens DIR     also copy the run's screenshots to DIR
+    scripts/device-drive --remove          only take the probe and its runner off the phone
+
+The runs, against the test server's scripted room (W17 Pixel's `android/tools/fake_server.py`: three lines on a 21 s
+cycle, a comment card per listener request, Odile Marchetti named every third round, a typed "what should I say"
+answered with a line to say):
+
+    a0        A0AppStarts/testOrdinaryStartGoesLive      1 Start (the start screen's Start, then live), 6 End
+    w6        W6Controls/testLikeThenWhyAndTheRecordKey   2 a card arriving (and rated), 5 off the record, 6 End
+    a4        A4PhoneTech/testHearingAndTechView         3 Say it, then STOP (the proposal p1, asked for by a typed
+                                                         "So what should I say to her?"), 5, 6
+    schedule  DeviceSchedule/testTheScheduleOpensFromTheMenu   4 the Schedule (needs FAMILIAR_SCHEDULE_PHONE on), 6
+    sayaloud  DeviceSayAloud/testACardIsSaidAloudAndStopped    7 SAY OUT LOUD on a card, then STOP (needs
+                                                               FAMILIAR_SAY_CARDS on), 6
+
+a0, w6 and a4 are the lead's checks of checks/ios, unchanged; schedule and sayaloud are this drive's own
+(ios/device/DeviceChecks.swift, never under checks/).
+
+1. Preflight: the server answering over TLS and, read over ssh on its host, a scripted fake room (`familiar serve
+   --stt script:`, its FAMILIAR_HOME and ready file in a temporary folder; anything else, a real server on a test port
+   above all, is refused); the phone connected and unlocked; its developer apps listed (bundle id and version only).
+2. The probe build, in ~/swarm/familiar-device/ (FAMILIAR_DEVICE_ROOT): ios/ and checks/ios/ mirrored into src/ with
+   these changes there and nowhere else: the app's bundle id ai.stage11.familiar.probe and name "Familiar Probe", the
+   runner's ai.stage11.familiar.probe.checks; in the copy of FamiliarCheck.swift, bundleID the probe's (the checks
+   launch the app by bundle id: unchanged, they would launch Atin's) and no SpringBoard look for a system alert while
+   the input is a file (none can come; on the phone that look once hung 15.1 s right after Start, W16 Cellular, Dec 3);
+   ios/device/DeviceChecks.swift beside the checks; ios/device/ProbeEnv.m and a generated tone (lib.write_wav, the A
+   checks' stand-in for the room) compiled into the app, the server in its Info.plist and in LaunchConfig's
+   standingServer (so not even a Release build could reach :8795). One Debug build-for-testing for any iOS device
+   (team ABCDE12345, automatic signing), niced; the built bundle ids and server are read back, the products searched
+   for `:8795/ws` and the .xctestrun's app checked to be that product, before anything is installed.
+3. Each run: `xcodebuild test-without-building` on the phone (it installs the probe and its runner), values passed as
+   TEST_RUNNER_<KEY> as checks/ios.py passes them, the input the tone (never the microphone), Words off (no speech
+   permission), CHECK lines echoed, a screenshot of the phone (devicectl) at the moments that matter, none from End on.
+4. Verdicts per step from the CHECK lines, and the test server's own session folder of each session (via ssh to Atlas).
+5. Always (a die, Ctrl-C, SIGTERM or SIGHUP included; xcodebuild's process group is ended first, and no signal cuts
+   the removal short): the probe and its runner uninstalled and the app list read again: only the probe's ids may have
+   changed, and Atin's Familiar must be there as before; any other change is named in capitals.
+
+The run's folder (logs, xcresults, CHECK lines, app lists, screenshots, summary.json) is
+~/swarm/familiar-device/runs/<time>/. Exit 0 when every step run passed.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import plistlib
+import queue
+import re
+import shutil
+import signal
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "checks"))
+from lib import write_wav  # noqa: E402  (checks/lib.py, the lead's: imported, never edited)
+
+DEVICE = "00008150-000000000000001E"                 # Hoplite 17, Atin's iPhone 17 Pro
+SERVER = "wss://atlas.example.ts.net:8797/ws"
+STANDING_PORT = 8795                                 # never: the standing server, Atin's live sessions
+ATIN_APP = "com.gregorovich.familiar"                # his app: never launched, installed over or removed
+PROBE_APP = "ai.stage11.familiar.probe"
+PROBE_CHECKS = "ai.stage11.familiar.probe.checks"
+PROBE_RUNNER = PROBE_CHECKS + ".xctrunner"           # the id Xcode gives the UI-test runner app
+TEAM = "ABCDE12345"
+CLIP = "probe-clip.wav"
+CLIP_SECONDS = 420.0
+HOME_ROOT = Path("~/swarm/familiar-device").expanduser()
+# The drive's own folder: builds, mirrors (whose unwanted files it deletes), staged trees and runs. Moved only to a
+# folder under HOME_ROOT (FAMILIAR_DEVICE_ROOT); a mirror folder it did not make itself is never emptied (MARKER).
+ROOT = Path(os.environ.get("FAMILIAR_DEVICE_ROOT", str(HOME_ROOT))).expanduser().resolve()
+MARKER = ".device-drive-mirror"
+HOST = "atlas.example.ts.net"
+
+# The scripted room's lines (W17 Pixel's fake_server.py LINES): A4 waits for the last as the newest heard.
+LAST_LINE = "Every autumn the whole street came to press cider in her barn."
+# Typed on a page: starts with a capital (a phone keyboard capitalises the first word) and holds the room's key.
+PROPOSE_TEXT = "So what should I say to her?"
+
+
+class Run:
+    def __init__(self, key: str, cls: str, method: str, steps: str, env: dict[str, str], timeout: float,
+                 shots: dict[str, object]):
+        self.key, self.cls, self.method, self.steps, self.env, self.timeout = key, cls, method, steps, env, timeout
+        # CHECK key -> True, or a predicate on its row: a screenshot of the phone when it is reported. Only moments
+        # well inside the test: once End is tapped the test closes the probe within a second or two, and a later
+        # screenshot shows Atin's home screen (Dec 3, 3:33 PM: the `done` shots did; deleted). None is taken from the
+        # `end` tap on.
+        self.shots = shots
+
+
+RUNS = {
+    "a0": Run("a0", "A0AppStarts", "testOrdinaryStartGoesLive", "1 Start, 6 End", {}, 240,
+              {"start_screen": True, "live": True}),
+    "w6": Run("w6", "W6Controls", "testLikeThenWhyAndTheRecordKey", "2 a card, 5 off the record, 6 End",
+              {"FAMILIAR_AUTOSTART": "1", "FAMILIAR_MODE": "talk", "FAMILIAR_SEND_PAUSE": "120",
+               "CHECK_SECOND_TIMEOUT": "3"}, 300,
+              {"card": True, "record": lambda row: row.get("when") in ("off", "on_after")}),
+    "a4": Run("a4", "A4PhoneTech", "testHearingAndTechView", "3 Say it then STOP, 5 off the record, 6 End",
+              {"FAMILIAR_AUTOSTART": "1", "CHECK_SAY_TEXT": "Device drive marker 7316",
+               "CHECK_PROPOSE_TEXT": PROPOSE_TEXT, "CHECK_PROPOSAL_ID": "p1", "CHECK_LAST_TEXT": LAST_LINE,
+               "CHECK_LISTENER_LEAD": "0"}, 360,
+              {"hearing": True, "tech_opened": True, "proposal_seen": True, "said_speaking": True,
+               "said_stopped": True, "off_state": True}),
+    "schedule": Run("schedule", "DeviceSchedule", "testTheScheduleOpensFromTheMenu", "4 the Schedule, 6 End",
+                    {"FAMILIAR_AUTOSTART": "1"}, 240,
+                    {"schedule": True, "day": True, "person_page": lambda row: bool(row.get("shown"))}),
+    "sayaloud": Run("sayaloud", "DeviceSayAloud", "testACardIsSaidAloudAndStopped",
+                    "7 SAY OUT LOUD on a card then STOP, 6 End", {"FAMILIAR_AUTOSTART": "1"}, 240,
+                    {"card": True, "speaking": True, "after": True}),
+}
+DEFAULT_RUNS = "a0,w6,a4,schedule,sayaloud"
+DEVICE_CHECKS = "DeviceChecks.swift"   # ios/device/: the drive's own UI checks, copied in beside checks/ios
+
+CHECK_LINE = re.compile(r"^CHECK (\S+) (\{.*\})\s*$")
+
+
+def now() -> str:
+    return dt.datetime.now().astimezone().strftime("%a %b %-d, %-I:%M:%S %p")
+
+
+def say(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def die(msg: str) -> None:
+    raise SystemExit(f"device-drive: {msg}")
+
+
+def guard_root() -> None:
+    home = HOME_ROOT.resolve() if HOME_ROOT.exists() else HOME_ROOT
+    if ROOT != home and not ROOT.is_relative_to(home):
+        die(f"FAMILIAR_DEVICE_ROOT {ROOT} is not {HOME_ROOT} or a folder under it")
+
+
+# --- the phone ----------------------------------------------------------------------------------------------------
+
+def devicectl(args: list[str], timeout: float = 90) -> dict:
+    """One devicectl command with its JSON result; raises with devicectl's own words when it fails."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "out.json"
+        p = subprocess.run(["xcrun", "devicectl", *args, "--json-output", str(out), "--timeout", str(int(timeout))],
+                           capture_output=True, text=True, timeout=timeout + 30)
+        data = json.loads(out.read_text()) if out.exists() and out.stat().st_size else {}
+    if p.returncode != 0:
+        error = (data.get("error") or {}).get("userInfo", {})
+        words = (error.get("NSLocalizedDescription") or {}).get("string") if isinstance(error, dict) else None
+        raise RuntimeError(f"devicectl {' '.join(args[:3])} failed: "
+                           f"{words or (p.stderr.strip().splitlines() or ['exit ' + str(p.returncode)])[-1]}")
+    return data.get("result", {})
+
+
+def phone_state(udid: str) -> str:
+    """`connected` (or `disconnected`: seen, tunnel not yet up), `unavailable`, or `absent`."""
+    for d in devicectl(["list", "devices"]).get("devices", []):
+        if d.get("hardwareProperties", {}).get("udid") == udid:
+            return d.get("connectionProperties", {}).get("tunnelState", "unknown")
+    return "absent"
+
+
+def unlocked(udid: str) -> bool:
+    """Whether the phone is unlocked now (devicectl's lockState: a passcode required means locked)."""
+    state = devicectl(["device", "info", "lockState", "--device", udid])
+    flags = [v for k, v in state.items() if "passcoderequired" in k.lower()]
+    if not flags:
+        say(f"  lockState says {json.dumps(state)}: taken as unlocked")
+        return True
+    return not flags[0]
+
+
+def wait_for_phone(udid: str, minutes: float) -> None:
+    """Connected and unlocked, re-checked every minute for up to `minutes`."""
+    end = time.monotonic() + minutes * 60
+    while True:
+        state = phone_state(udid)
+        ready = state in ("connected", "disconnected")
+        try:
+            open_ = ready and unlocked(udid)
+        except RuntimeError as e:
+            open_, state = False, f"{state} ({e})"
+        if open_:
+            say(f"{now()}  phone {udid}: {state}, unlocked")
+            return
+        why = "locked" if ready else state
+        if time.monotonic() + 60 > end:
+            die(f"the phone {udid} is {why} (devicectl). Plug it in to this Mac and unlock it, then run again.")
+        say(f"{now()}  phone {udid}: {why}; checking again in a minute")
+        time.sleep(60)
+
+
+def apps(udid: str) -> dict[str, dict]:
+    """The phone's developer apps (devicectl's default list): bundle id -> name, version, build. Nothing else read."""
+    out = {}
+    for a in devicectl(["device", "info", "apps", "--device", udid]).get("apps", []):
+        out[a["bundleIdentifier"]] = {"name": a.get("name"), "version": a.get("version"),
+                                      "build": a.get("bundleVersion")}
+    return out
+
+
+def probe_ids(listed: dict[str, dict]) -> list[str]:
+    return sorted(b for b in listed if b == PROBE_APP or b.startswith(PROBE_APP + "."))
+
+
+def remove_probe(udid: str) -> list[str]:
+    """Uninstalls every probe id on the phone (the probe and its runner): ids under ai.stage11.familiar.probe only."""
+    removed = []
+    for bundle in probe_ids(apps(udid)):
+        assert bundle != ATIN_APP and (bundle == PROBE_APP or bundle.startswith(PROBE_APP + "."))
+        try:
+            devicectl(["device", "uninstall", "app", "--device", udid, bundle])
+            removed.append(bundle)
+        except RuntimeError as e:
+            say(f"  uninstall {bundle}: {e}")
+    return removed
+
+
+def screenshot(udid: str, dest: Path) -> None:
+    subprocess.run(["xcrun", "devicectl", "device", "capture", "screenshot", "--device", udid, "--destination",
+                    str(dest), "--quiet", "--timeout", "20"], capture_output=True, timeout=40)
+
+
+# --- the server ---------------------------------------------------------------------------------------------------
+
+def check_server(ws: str) -> str:
+    """The test server answers over verified TLS; never the standing server. Returns its https root."""
+    u = urllib.parse.urlsplit(ws)
+    if u.port == STANDING_PORT or f":{STANDING_PORT}" in ws:
+        die(f"{ws} is the standing server: the probe never points at :{STANDING_PORT}")
+    root = f"{'https' if u.scheme == 'wss' else 'http'}://{u.netloc}/"
+    try:
+        with urllib.request.urlopen(root, timeout=10, context=ssl.create_default_context()) as r:
+            code = r.status
+    except Exception as e:  # noqa: BLE001
+        die(f"the test server {root} does not answer: {e}")
+    if code != 200:
+        die(f"the test server {root} answered {code}")
+    return root
+
+
+ROOM_PY = r"""
+import json, os, re, subprocess, sys, pathlib
+port, since, clip = sys.argv[1], sys.argv[2], sys.argv[3]
+def text(*cmd):
+    return subprocess.run(list(cmd), capture_output=True, text=True).stdout
+def rows(folder, name):
+    f = folder / name
+    return [json.loads(x) for x in f.read_text().splitlines() if x.strip()] if f.exists() else []
+def temp(path):
+    real = os.path.realpath(path)
+    return real.startswith(("/private/var/folders/", "/private/tmp/", "/tmp/", "/var/folders/"))
+pids = text("lsof", "-nP", "-tiTCP:" + port, "-sTCP:LISTEN").split()
+cmd = text("ps", "-o", "command=", "-p", pids[0]).split() if pids else []
+def flag(name):
+    return next((cmd[i + 1] for i, a in enumerate(cmd[:-1]) if a == name), None)
+# Only FAMILIAR_HOME is taken from the process's environment; nothing else of it is read out or printed.
+env = text("ps", "eww", "-o", "command=", "-p", pids[0]) if pids else ""
+m = re.search(r"(?:^|\s)FAMILIAR_HOME=(\S+)", env)
+home = m.group(1) if m else None
+stt, ready = flag("--stt") or "", flag("--ready-file")
+room = {"pid": pids[0] if pids else None, "serve": "serve" in cmd, "stt_script": stt.startswith("script:"),
+        "ready_file": ready, "home": home, "home_temp": bool(home and temp(home)),
+        "ready_temp": bool(ready and temp(ready)),
+        "standing_home": bool(home and os.path.realpath(home) == os.path.realpath(os.path.expanduser("~/.familiar")))}
+out = []
+if since != "-" and home and room["home_temp"]:
+    for meta in sorted(pathlib.Path(home).glob("*/sessions/*/*/session.json")):
+        m = json.loads(meta.read_text())
+        if m.get("input") != "file:" + clip or (m.get("started_at") or "") < since:
+            continue
+        folder = meta.parent
+        out.append({"session_id": m.get("session_id"), "folder": str(folder), "mode": m.get("mode"),
+                    "started_at": m.get("started_at"), "stopped_at": m.get("stopped_at"),
+                    "events": [e.get("kind") for e in rows(folder, "events.jsonl")],
+                    "cards": [str(c.get("id")) + ":" + str(c.get("kind")) for c in rows(folder, "cards.jsonl")],
+                    "proposals": [p.get("id") for p in rows(folder, "proposals.jsonl")]})
+print(json.dumps({"room": room, "home": home, "sessions": out}))
+"""
+
+
+def on_server_host(ws: str, since: str = "-") -> dict:
+    """ROOM_PY on the server's host (ssh): what serves the port, and with `since` this run's sessions there."""
+    u = urllib.parse.urlsplit(ws)
+    host = u.hostname or ""
+    target = "atlas" if host.startswith("atlas") else host
+    p = subprocess.run(["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", target, "python3", "-", str(u.port),
+                        since, CLIP], input=ROOM_PY, capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError(p.stderr.strip()[-300:] or f"ssh exit {p.returncode}")
+    return json.loads(p.stdout)
+
+
+def check_room(ws: str) -> dict:
+    """Refuses unless the process serving `ws`'s port is a scripted fake room: `familiar serve --stt script:...`, its
+    FAMILIAR_HOME and ready file in a temporary folder, never the standing home ~/.familiar. A real server on a test
+    port (the guide's E14 says to use 8797 when 8795 is busy) would put the probe's sessions in his session folder."""
+    try:
+        room = on_server_host(ws)["room"]
+    except Exception as e:  # noqa: BLE001
+        die(f"could not see what serves {ws} on its host: {e}")
+    why = [w for w, bad in (("nothing listens there", not room.get("pid")),
+                            ("it is not `familiar serve`", not room.get("serve")),
+                            ("its speech is not scripted (--stt script:)", not room.get("stt_script")),
+                            ("its FAMILIAR_HOME is the standing home", room.get("standing_home")),
+                            ("its FAMILIAR_HOME is not a temporary folder", not room.get("home_temp")),
+                            ("its ready file is not in a temporary folder", not room.get("ready_temp"))) if bad]
+    if why:
+        die(f"{ws} is not a scripted fake room ({'; '.join(why)}): the probe runs only against one")
+    return room
+
+
+def server_sessions(ws: str, since: str) -> dict:
+    """The test server's own record of this run's sessions (those whose input is the probe's clip), read on its host
+    from the FAMILIAR_HOME of the process serving the port. Synthetic: the scripted room's lines and the tone."""
+    try:
+        return on_server_host(ws, since)
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+
+
+# --- the probe build ----------------------------------------------------------------------------------------------
+
+def put(path: Path, data: bytes) -> None:
+    """Writes only when the bytes differ, so an unchanged file keeps its time and the build stays warm."""
+    if path.exists() and path.read_bytes() == data:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def sub_once(text: str, pattern: str, repl: str, what: str, where: str = "ios/project.yml") -> str:
+    out, n = re.subn(pattern, repl, text, flags=re.M)
+    if n != 1:
+        die(f"the probe build expected one {what} in {where}, found {n}: update this script to the tree")
+    return out
+
+
+def probe_spec(tree: Path, server: str) -> str:
+    text = (tree / "ios" / "project.yml").read_text()
+    text = sub_once(text, r"^(\s+PRODUCT_BUNDLE_IDENTIFIER: )com\.gregorovich\.familiar$", rf"\g<1>{PROBE_APP}",
+                    "app bundle id")
+    text = sub_once(text, r"^(\s+PRODUCT_BUNDLE_IDENTIFIER: )com\.gregorovich\.familiar\.checks$",
+                    rf"\g<1>{PROBE_CHECKS}", "checks bundle id")
+    text = sub_once(text, r"^(\s+)CFBundleDisplayName: Familiar$",
+                    rf'\g<1>CFBundleDisplayName: Familiar Probe\n\g<1>FamiliarProbeServer: "{server}"', "display name")
+    text = sub_once(text, r"^(\s+sources: )\[Familiar\]$", r"\g<1>[Familiar, ProbeDevice]", "app sources")
+    return text
+
+
+def probe_check_base(text: str) -> str:
+    """The probe's copy of FamiliarCheck.swift: the probe's bundle id, and no SpringBoard look with a file input."""
+    where = "checks/ios/FamiliarCheck.swift"
+    text = sub_once(text, r'static let bundleID = "com\.gregorovich\.familiar"', f'static let bundleID = "{PROBE_APP}"',
+                    "bundle id", where)
+    # W16 Cellular, Dec 3, 3:33 PM: on the phone the first SpringBoard snapshot after Start hung 15.1 s, while the
+    # server had the session 0.22 s after the tap; no alert can come with a file input (the helper's own comment).
+    return sub_once(text, r"^([ \t]*)func allowSystemAlerts\(\) \{\n",
+                    "\\g<1>func allowSystemAlerts() {\n\\g<1>    // (device-drive) No permission alert can come with a "
+                    "file input, and on the phone this look\n\\g<1>    // once hung 15.1 s right after Start.\n"
+                    "\\g<1>    if environment[\"FAMILIAR_INPUT_FILE\"] != nil { return }\n",
+                    "allowSystemAlerts", where)
+
+
+def probe_launch_config(tree: Path, server: str) -> bytes:
+    """The probe's LaunchConfig.swift: its standing server is the probe's test server, so even a build that reads no
+    environment (Release) never reaches :8795."""
+    where = "ios/Familiar/LaunchConfig.swift"
+    text = (tree / where).read_text()
+    text = sub_once(text, r'^([ \t]*static let standingServer = URL\(string: )"wss://[^"]*:8795/ws"(\)!)$',
+                    rf'\g<1>"{server}"\g<2>', "standingServer", where)
+    return text.encode()
+
+
+def mirror(tree: Path, out: Path, server: str) -> Path:
+    """`tree`'s ios/ and checks/ios/ into `out` with the probe's changes (and ios/device/'s ProbeEnv.m and
+    DeviceChecks.swift); returns the app's folder there. Unchanged files keep their times, so builds stay warm. `out`
+    is emptied of what is not wanted only when the drive made it (its MARKER) or it is empty."""
+    if f":{STANDING_PORT}" in server:
+        die(f"the probe is never built for :{STANDING_PORT}")
+    if out.exists() and any(out.iterdir()) and not (out / MARKER).exists():
+        die(f"{out} holds files the drive did not put there (no {MARKER}): not touching it")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / MARKER).write_text("scripts/device-drive's probe mirror: everything here is rewritten by each build\n")
+    want: dict[Path, bytes | Path] = {}
+    for f in (tree / "ios").rglob("*"):
+        rel = f.relative_to(tree / "ios")
+        if f.is_file() and not (rel.parts[0] in ("device", "build", "Familiar.xcodeproj") or ".build" in rel.parts
+                                or f.name == ".DS_Store"):
+            want[out / "ios" / rel] = f
+    want[out / "ios" / "project.yml"] = probe_spec(tree, server).encode()
+    want[out / "ios" / "Familiar" / "LaunchConfig.swift"] = probe_launch_config(tree, server)
+    want[out / "ios" / "ProbeDevice" / "ProbeEnv.m"] = (tree / "ios" / "device" / "ProbeEnv.m").read_bytes()
+    checks = sorted((tree / "checks" / "ios").glob("*.swift"))
+    if any(f.name == DEVICE_CHECKS for f in checks):
+        die(f"checks/ios/ has a {DEVICE_CHECKS} of its own: rename ios/device/{DEVICE_CHECKS}")
+    for f in [*checks, tree / "ios" / "device" / DEVICE_CHECKS]:
+        data = f.read_bytes()
+        if f.name == "FamiliarCheck.swift":
+            data = probe_check_base(data.decode()).encode()
+        if ATIN_APP.encode() in data:
+            die(f"{f.name} names {ATIN_APP}: the probe's checks could reach Atin's app")
+        want[out / "checks" / "ios" / f.name] = data
+    # Anything under `out` that is not wanted goes (but for xcodegen's output and the clip, made once).
+    if out.exists():
+        for f in sorted(out.rglob("*"), reverse=True):
+            rel = f.relative_to(out)
+            keep = (f in want or "Familiar.xcodeproj" in rel.parts or f.name in (CLIP, MARKER)
+                    or (f.is_dir() and any(w.is_relative_to(f) for w in want)))
+            if not keep and (f.exists() or f.is_symlink()):
+                shutil.rmtree(f) if f.is_dir() else f.unlink()
+    for dest, data in want.items():
+        if isinstance(data, Path):
+            if not dest.exists() or dest.read_bytes() != data.read_bytes():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(data, dest)
+        else:
+            put(dest, data)
+    clip = out / "ios" / "ProbeDevice" / CLIP
+    if not clip.exists():
+        write_wav(clip, CLIP_SECONDS)
+    return out / "ios"
+
+
+def stage(ref: str | None) -> Path:
+    """The tree a build or a simulator run comes from: this working tree, or REF's (`git archive`) in
+    ROOT/trees/<ref>-<id>/ with this tree's ios/device/ and scripts/device-drive laid over it."""
+    if not ref:
+        return REPO
+    oid = subprocess.run(["git", "rev-parse", "--verify", "-q", f"{ref}^{{tree}}"], cwd=REPO, capture_output=True,
+                         text=True).stdout.strip()
+    if not oid:
+        die(f"no tree for --app-ref {ref} (git fetch origin first?)")
+    tree = ROOT / "trees" / f"{re.sub(r'[^A-Za-z0-9._-]', '_', ref)[-40:]}-{oid[:10]}"
+    if not (tree / "ios" / "project.yml").exists():
+        tmp = tree.with_name(tree.name + ".partial")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        archive = subprocess.Popen(["git", "archive", "--format=tar", oid], cwd=REPO, stdout=subprocess.PIPE)
+        subprocess.run(["tar", "-x", "-C", str(tmp)], stdin=archive.stdout, check=True)
+        if archive.wait() != 0:
+            die(f"git archive {oid} failed")
+        shutil.rmtree(tree, ignore_errors=True)
+        tmp.rename(tree)
+    for f in sorted((REPO / "ios" / "device").glob("*")):
+        if f.is_file():
+            put(tree / "ios" / "device" / f.name, f.read_bytes())
+    put(tree / "scripts" / "device-drive", Path(__file__).read_bytes())
+    (tree / "scripts" / "device-drive").chmod(0o755)
+    say(f"{now()}  app and checks from {ref} (tree {oid[:10]}) in {tree}")
+    return tree
+
+
+def no_standing(app: Path) -> None:
+    """Fails when any file of the built app still holds the standing server's address, in any form (its host with the
+    port, or the port with the WebSocket path)."""
+    needles = [f"{HOST.split('.', 1)[1]}:{STANDING_PORT}".encode(), f":{STANDING_PORT}/ws".encode()]
+    for f in app.rglob("*"):
+        if f.is_file() and (hit := next((n for n in needles if n in f.read_bytes()), None)):
+            die(f"the built probe still holds {hit.decode()} in {f.relative_to(app)}")
+
+
+# The only entitlements a probe may carry (automatic signing's own): an App Group, a keychain group or any other
+# capability a ref adds would reach the probe through signing.
+PLAIN_ENTITLEMENTS = {"application-identifier", "com.apple.developer.team-identifier", "get-task-allow"}
+
+
+def plain_entitlements(bundle: Path, own: str) -> None:
+    """Fails when the signed bundle carries an entitlement beyond the three basic ones; a runner's keychain group
+    is allowed when it is its own id."""
+    p = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", str(bundle)], capture_output=True)
+    if p.returncode != 0:
+        die(f"could not read {bundle.name}'s entitlements: {p.stderr.decode(errors='replace').strip()[-200:]}")
+    ents = plistlib.loads(p.stdout) if p.stdout.strip() else {}
+    extra = {k: v for k, v in ents.items() if k not in PLAIN_ENTITLEMENTS}
+    groups = extra.pop("keychain-access-groups", None)
+    if groups is not None and not all(isinstance(g, str) and g.endswith("." + own) for g in groups):
+        extra["keychain-access-groups"] = groups
+    if extra:
+        die(f"the built {bundle.name} carries entitlements beyond the basic three: {sorted(extra)}")
+
+
+def ui_target(xctestrun: Path) -> str | None:
+    """The app the .xctestrun's UI tests install and launch (UITargetAppPath)."""
+    data = plistlib.loads(xctestrun.read_bytes())
+    found = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if "UITargetAppPath" in node:
+                found.append(node["UITargetAppPath"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(data)
+    return found[0] if len(set(found)) == 1 else None
+
+
+def build(tree: Path, server: str, log: Path) -> Path:
+    """xcodegen and one build-for-testing for any iOS device; returns the .xctestrun once the products are checked."""
+    app_dir = mirror(tree, ROOT / "src", server)
+    t = time.monotonic()
+    p = subprocess.run(["xcodegen", "generate", "--quiet"], cwd=app_dir, capture_output=True, text=True)
+    if p.returncode != 0:
+        die(f"xcodegen failed: {p.stderr.strip()[-400:]}")
+    pbx = (app_dir / "Familiar.xcodeproj" / "project.pbxproj").read_text()
+    if f"PRODUCT_BUNDLE_IDENTIFIER = {ATIN_APP};" in pbx or f"PRODUCT_BUNDLE_IDENTIFIER = {PROBE_APP};" not in pbx:
+        die("the generated probe project does not carry the probe's bundle id")
+    dd = ROOT / "dd"
+    cmd = ["nice", "-n", "10", "xcodebuild", "build-for-testing", "-project", str(app_dir / "Familiar.xcodeproj"),
+           "-scheme", "Familiar", "-configuration", "Debug", "-destination", "generic/platform=iOS",
+           "-derivedDataPath", str(dd),
+           "-allowProvisioningUpdates", "-quiet", "-skipPackagePluginValidation", "-skipMacroValidation",
+           f"DEVELOPMENT_TEAM={TEAM}", "CODE_SIGN_STYLE=Automatic", "CODE_SIGN_IDENTITY=Apple Development",
+           "COMPILER_INDEX_STORE_ENABLE=NO"]
+    say(f"{now()}  build-for-testing (the probe, niced; log {log})")
+    with open(log, "w") as f:
+        rc = subprocess.run(cmd, cwd=app_dir, stdout=f, stderr=subprocess.STDOUT).returncode
+    if rc != 0:
+        errors = [ln.strip() for ln in log.read_text(errors="replace").splitlines() if "error:" in ln]
+        die(f"build-for-testing failed (exit {rc}): {' | '.join(errors[:4]) or 'see ' + str(log)}")
+    products = dd / "Build" / "Products" / "Debug-iphoneos"
+    app = plistlib.loads((products / "Familiar.app" / "Info.plist").read_bytes())
+    runner = plistlib.loads((products / "FamiliarChecks-Runner.app" / "Info.plist").read_bytes())
+    if app.get("CFBundleIdentifier") != PROBE_APP or runner.get("CFBundleIdentifier") != PROBE_RUNNER:
+        die(f"built ids {app.get('CFBundleIdentifier')} and {runner.get('CFBundleIdentifier')} are not the probe's")
+    if app.get("FamiliarProbeServer") != server or not (products / "Familiar.app" / CLIP).exists():
+        die("the built probe does not carry its server and clip")
+    no_standing(products / "Familiar.app")
+    plain_entitlements(products / "Familiar.app", PROBE_APP)
+    plain_entitlements(products / "FamiliarChecks-Runner.app", PROBE_RUNNER)
+    runs = sorted(products.parent.glob("Familiar_iphoneos*.xctestrun"), key=lambda q: q.stat().st_mtime)
+    if not runs:
+        die(f"no .xctestrun in {products.parent}")
+    target = ui_target(runs[-1])
+    if target != "__TESTROOT__/Debug-iphoneos/Familiar.app":
+        die(f"{runs[-1].name} would install {target}, not the Debug probe just checked")
+    say(f"{now()}  built in {time.monotonic() - t:.0f} s: {PROBE_APP} (\"{app.get('CFBundleDisplayName')}\", "
+        f"{app.get('CFBundleShortVersionString')} ({app.get('CFBundleVersion')})), runner {PROBE_RUNNER}, "
+        f"server {server}")
+    return runs[-1]
+
+
+def simulate(tree: Path, chosen: list[str], screens: Path) -> int:
+    """The runs on a simulator on Atlas: `checks/on_atlas.sh ../ios/device/sim.py` from `tree` (a phone lane, the
+    caller's priority as it is set); the simulator's screenshots copied back to `screens`."""
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    cmd = [str(tree / "checks" / "on_atlas.sh"), "../ios/device/sim.py", "--only", ",".join(chosen), "--stamp", stamp]
+    say(f"{now()}  on a simulator on Atlas: {' '.join(cmd[1:])} (from {tree})")
+    remote = ""
+    proc = subprocess.Popen(cmd, cwd=tree, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+        if line.startswith("SCREENS "):
+            remote = line.split(" ", 1)[1].strip()
+    rc = proc.wait()
+    if remote:
+        screens.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["rsync", "-a", f"atlas:{remote}/", f"{screens}/"], capture_output=True)
+        say(f"{now()}  simulator screenshots in {screens}")
+    return rc
+
+
+# --- one run --------------------------------------------------------------------------------------------------------
+
+def stop_group(proc: subprocess.Popen) -> None:
+    """Ends a child started in its own session, and everything it started: TERM, then KILL after 10 s."""
+    if proc.poll() is not None:
+        return
+    for sig, grace in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(grace)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def ui_test(run: Run, xctestrun: Path, udid: str, env: dict[str, str], folder: Path, shots_dir: Path,
+            n: int) -> dict:
+    """One UI check on the phone; returns its result: ok, seconds, CHECK rows, failures, screenshots."""
+    log = folder / f"{n}-{run.key}.log"
+    result_bundle = folder / f"{n}-{run.key}.xcresult"
+    cmd = ["xcodebuild", "test-without-building", "-xctestrun", str(xctestrun), "-destination", f"id={udid}",
+           f"-only-testing:FamiliarChecks/{run.cls}/{run.method}", "-parallel-testing-enabled", "NO",
+           "-collect-test-diagnostics", "never", "-resultBundlePath", str(result_bundle)]
+    full = dict(os.environ)
+    full.update({f"TEST_RUNNER_{k}": v for k, v in env.items()})
+    say(f"{now()}  {run.key}: {run.cls}/{run.method} ({run.steps}; at most {run.timeout:.0f} s)")
+    rows: list[tuple[str, dict]] = []
+    shots: list[str] = []
+    jobs: queue.Queue = queue.Queue()
+
+    ending = threading.Event()   # set at the `end` tap: a screenshot still queued then is dropped, never taken
+
+    def shooter() -> None:
+        while (job := jobs.get()) is not None:
+            if ending.is_set():
+                continue
+            screenshot(udid, job)
+            if job.exists():
+                shots.append(job.name)
+
+    worker = threading.Thread(target=shooter, daemon=True)
+    worker.start()
+    t0 = time.monotonic()
+    lines: list[str] = []
+    shot_n = 0
+    with open(log, "w") as f:
+        proc = subprocess.Popen(cmd, env=full, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                start_new_session=True)
+        timer = threading.Timer(run.timeout, stop_group, (proc,))
+        timer.daemon = True
+        timer.start()
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                f.write(line)
+                line = line.rstrip("\n")
+                lines.append(line)
+                m = CHECK_LINE.match(line.strip())
+                if not m:
+                    continue
+                try:
+                    row = json.loads(m.group(2))
+                except ValueError:
+                    continue
+                key = m.group(1)
+                rows.append((key, row))
+                if key in ("end", "done"):
+                    ending.set()
+                shown = {k: v for k, v in row.items() if k not in ("at", "ids", "frames", "values")}
+                say(f"  {row.get('at', '')[11:23]} {key} {json.dumps(shown)[:220] if shown else ''}".rstrip())
+                want = run.shots.get(key)
+                if want is True or (callable(want) and want(row)):
+                    tag = row.get("when") or ""
+                    shot_n += 1
+                    jobs.put(shots_dir / f"{run.key}-{shot_n:02d}-{key}{'-' + tag if tag else ''}.png")
+            proc.wait()
+        finally:
+            # A Ctrl-C, a signal or a die here must not leave xcodebuild (its own session: no Ctrl-C reaches it)
+            # installing the probe again after the cleanup has removed it. A signal during the kill is held until the
+            # kill is done, then raised.
+            held: list[int] = []
+            saved = {sig: signal.signal(sig, lambda signum, _f: held.append(signum))
+                     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+            try:
+                timer.cancel()
+                ending.set()
+                stop_group(proc)
+            finally:
+                for sig, handler in saved.items():
+                    signal.signal(sig, handler)
+            if held:
+                raise SystemExit(f"device-drive: stopped by signal {signal.Signals(held[0]).name}")
+    jobs.put(None)
+    worker.join(60)
+    text = "\n".join(lines)
+    ok = proc.returncode == 0 and "** TEST EXECUTE SUCCEEDED **" in text
+    failures = [ln.strip() for ln in lines if re.search(r": error: |crashed|Crash:|Assertion Failure|"
+                                                         r"UI Automation|Failed to|is locked", ln)]
+    if not ok and not failures:
+        failures = [ln.strip() for ln in lines[-6:] if ln.strip()]
+    return {"run": run.key, "test": f"{run.cls}/{run.method}", "ok": ok, "rc": proc.returncode,
+            "seconds": round(time.monotonic() - t0, 1), "log": str(log), "xcresult": str(result_bundle),
+            "checks": rows, "failures": failures[:8], "screens": sorted(shots)}
+
+
+def get(result: dict | None, key: str) -> dict | None:
+    rows = [r for k, r in (result or {}).get("checks", []) if k == key]
+    return rows[-1] if rows else None
+
+
+def every(result: dict | None, key: str) -> list[dict]:
+    return [r for k, r in (result or {}).get("checks", []) if k == key]
+
+
+def verdicts(results: dict[str, dict]) -> list[dict]:
+    """The seven steps: passed, failed or not run, each with what shows it."""
+    a0, w6, a4 = results.get("a0"), results.get("w6"), results.get("a4")
+    out = []
+
+    def step(n: int, name: str, verdict: str, evidence: str) -> None:
+        out.append({"step": n, "name": name, "verdict": verdict, "evidence": evidence})
+
+    if a0:
+        start, live, inp = get(a0, "start"), get(a0, "live"), get(a0, "input")
+        values = [r.get("value") for r in every(a0, "connection")]
+        good = bool(start and live)
+        took = ""
+        if good:
+            gap = dt.datetime.fromisoformat(live["at"]) - dt.datetime.fromisoformat(start["start"])
+            took = f", live {gap.total_seconds():.1f} s after the tap"
+        step(1, "Start", "passed" if good else "failed",
+             f"A0 tapped session.start{took}; connection {' > '.join(values) or 'never read'}; input "
+             f"{(inp or {}).get('value', '?')}")
+    else:
+        step(1, "Start", "not run", "a0 not run")
+    if w6:
+        card = get(w6, "card")
+        sent = [r for r in every(w6, "step") if r.get("verdict") == "excellent"]
+        step(2, "A card arriving", "passed" if card and card.get("id") else "failed",
+             f"W6 saw card {(card or {}).get('id', 'none')} with its feedback keys"
+             + (f"; rated like then excellent: state {sent[0].get('state')}" if sent else ""))
+    else:
+        step(2, "A card arriving", "not run", "w6 not run")
+    if a4:
+        acc, speaking, stop = get(a4, "accept"), get(a4, "said_speaking"), get(a4, "stop")
+        stopped, seen = get(a4, "said_stopped"), get(a4, "proposal_seen")
+        good = bool(acc and (speaking or {}).get("seen") and stop and (stopped or {}).get("stopped"))
+        step(3, "Say it, then STOP", "passed" if good else "failed",
+             f"A4: proposal p1 shown {bool((seen or {}).get('shown'))} ({(seen or {}).get('label', '')!r}); accept "
+             f"{'tapped' if acc else 'not tapped'}; said.p1 {(speaking or {}).get('value', 'never')} with STOP "
+             f"{(speaking or {}).get('stop_key', '?')}; STOP {'tapped' if stop else 'not tapped'}; said.p1 then "
+             f"{(stopped or {}).get('value', 'never')}")
+    else:
+        step(3, "Say it, then STOP", "not run", "a4 not run")
+    sched = results.get("schedule")
+    if sched:
+        row, view, day = get(sched, "schedule_row"), get(sched, "schedule"), get(sched, "day")
+        page, back = get(sched, "person_page"), get(sched, "person_back")
+        good = bool(sched.get("ok") and (row or {}).get("fetched") and view and (view.get("rows") or 0) > 0
+                    and not view.get("empty"))
+        step(4, "The Schedule screen", "passed" if good else "failed",
+             f"the Menu's row read {(row or {}).get('value', 'never')!r}; the Schedule showed "
+             f"{(view or {}).get('shown', '?')} ({(view or {}).get('label', '?')!r}), "
+             f"{len((view or {}).get('days', []))} days, {(view or {}).get('rows', 0)} rows, zones "
+             f"{(view or {}).get('zones', [])}"
+             + (f"; another day {day.get('shown')} ({day.get('rows')} rows, moved {day.get('moved')})" if day else "")
+             + (f"; a name opened its page {page.get('shown')}, back {(back or {}).get('back')}"
+                if page and not page.get("no_name") else "; no name on the rows shown"))
+    else:
+        step(4, "The Schedule screen", "not run", "schedule not run")
+    offs = []
+    if w6:
+        rec = {r.get("when"): r for r in every(w6, "record")}
+        before_, off_, after_ = (rec.get(w, {}) for w in ("on_before", "off", "on_after"))
+        offs.append(("W6", off_.get("value") == "off" and after_.get("value") == "on",
+                     f"W6 record key {before_.get('value', '?')} > {off_.get('value', '?')} "
+                     f"(state {off_.get('state', '?')}) > {after_.get('value', '?')}"))
+    if a4:
+        off, on = get(a4, "off_state"), get(a4, "on_state")
+        offs.append(("A4", bool((off or {}).get("flipped") and (on or {}).get("flipped")),
+                     f"A4 off {(off or {}).get('state', '?')} ({(off or {}).get('label', '')!r}) then on "
+                     f"{(on or {}).get('state', '?')}"))
+    if offs:
+        step(5, "Off the record", "passed" if all(g for _, g, _ in offs) else "failed",
+             "; ".join(e for _, _, e in offs))
+    else:
+        step(5, "Off the record", "not run", "neither w6 nor a4 run")
+    ends = []
+    for key, r in results.items():
+        done = get(r, "done")
+        ends.append((key, bool(done and done.get("ended") and done.get("finished")),
+                     f"{key} {'ended and finished in ' + str(done.get('seconds')) + ' s' if done else 'never ended'}"))
+    if ends:
+        step(6, "End", "passed" if all(g for _, g, _ in ends) else "failed", "; ".join(e for _, _, e in ends))
+    else:
+        step(6, "End", "not run", "nothing run")
+    say_ = results.get("sayaloud")
+    if say_:
+        card, shown, speaking = get(say_, "card"), get(say_, "stop_shown"), get(say_, "speaking")
+        stop, after = get(say_, "stop"), get(say_, "after")
+        good = bool(say_.get("ok") and (shown or {}).get("shown") and (speaking or {}).get("speaking") and stop
+                    and (after or {}).get("back") and not (after or {}).get("proposals"))
+        step(7, "SAY OUT LOUD on a card", "passed" if good else "failed",
+             f"card {(card or {}).get('id', 'none')} ({(card or {}).get('text', '')[:60]!r}) key "
+             f"{(card or {}).get('key', '?')!r}; STOP in its place {(shown or {}).get('shown')}; speaking "
+             f"{(speaking or {}).get('speaking')} after {(speaking or {}).get('after_s', '?')} s; STOP "
+             f"{'tapped' if stop else 'not tapped'}; then key back {(after or {}).get('back')}, voice "
+             f"{(after or {}).get('state', '?')}, proposals {(after or {}).get('proposals', '?')}")
+    else:
+        step(7, "SAY OUT LOUD on a card", "not run", "sayaloud not run")
+    return out
+
+
+def app_changes(before: dict[str, dict], after: dict[str, dict]) -> list[str]:
+    """Every difference between two app lists (probe ids left out), his app's first, in words."""
+    out = []
+    for bundle in sorted(set(before) | set(after), key=lambda b: (b != ATIN_APP, b)):
+        was, now_ = before.get(bundle), after.get(bundle)
+        mine = " (ATIN'S FAMILIAR)" if bundle == ATIN_APP else ""
+        if was == now_:
+            continue
+        if now_ is None:
+            out.append(f"{bundle}{mine} REMOVED (was {was})")
+        elif was is None:
+            out.append(f"{bundle}{mine} ADDED ({now_})")
+        else:
+            out.append(f"{bundle}{mine} CHANGED from {was} to {now_}")
+    return out
+
+
+# --- main ---------------------------------------------------------------------------------------------------------
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--device", default=DEVICE, help="the phone's UDID (default Hoplite 17)")
+    p.add_argument("--server", default=SERVER, help="the test server's WebSocket (never :8795)")
+    p.add_argument("--port", type=int, help=f"the test server's port on {HOST} (wss://{HOST}:<port>/ws), for --server")
+    p.add_argument("--only", default=DEFAULT_RUNS, help="runs, comma-separated, of " + ", ".join(RUNS))
+    p.add_argument("--app-ref", help="build the app and checks/ios as at this ref, not this working tree")
+    p.add_argument("--sim", action="store_true", help="the runs on a simulator on Atlas, not on the phone")
+    p.add_argument("--wait", type=float, default=0.0, help="minutes to wait for the phone, connected and unlocked")
+    p.add_argument("--voice", action="store_true", help="say lines aloud (default: silent, FAMILIAR_SPEECH=silent)")
+    p.add_argument("--silent", action="store_true", help="the default; kept so older commands still read")
+    p.add_argument("--screens", type=Path, help="also copy the screenshots here")
+    p.add_argument("--remove", action="store_true", help="only remove the probe and its runner from the phone")
+    args = p.parse_args()
+    chosen = [k.strip() for k in args.only.split(",") if k.strip()]
+    if unknown := [k for k in chosen if k not in RUNS]:
+        die(f"unknown runs {unknown}; known: {', '.join(RUNS)}")
+    if args.voice and args.silent:
+        die("--voice and --silent together")
+    if args.port:
+        if args.server != SERVER:
+            die("--port or --server, not both")
+        args.server = f"wss://{HOST}:{args.port}/ws"
+    guard_root()
+    if args.sim:
+        if args.voice:
+            die("--sim runs silent")
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        return simulate(stage(args.app_ref), chosen, args.screens or ROOT / "sim" / stamp)
+    if args.remove:
+        before = apps(args.device)
+        removed = remove_probe(args.device)
+        after = apps(args.device)
+        say(f"removed {removed or 'nothing'}; probe ids before {probe_ids(before)}, after {probe_ids(after)}")
+        return 0 if not probe_ids(after) else 1
+
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder = ROOT / "runs" / stamp
+    shots_dir = folder / "screens"
+    shots_dir.mkdir(parents=True, exist_ok=True)
+    say(f"{now()}  device-drive: {', '.join(chosen)} on {args.device} against {args.server}; run folder {folder}")
+    root = check_server(args.server)
+    room = check_room(args.server)
+    say(f"{now()}  test server {root} answers (TLS verified); on its host it is a scripted fake room (pid "
+        f"{room['pid']}, --stt script:, FAMILIAR_HOME in a temporary folder)")
+    tree = stage(args.app_ref)
+    xctestrun = build(tree, args.server, folder / "build.log")
+    wait_for_phone(args.device, args.wait)
+
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    app_from = head
+    if args.app_ref:
+        app_from = subprocess.run(["git", "rev-parse", args.app_ref], cwd=REPO, capture_output=True,
+                                  text=True).stdout.strip()
+    summary: dict = {"started": now(), "device": args.device, "server": args.server, "probe": PROBE_APP,
+                     "runner": PROBE_RUNNER, "head": head, "app_ref": args.app_ref, "app_from": app_from,
+                     "speech": "aloud" if args.voice else "silent"}
+    results: dict[str, dict] = {}
+    since = dt.datetime.now().astimezone().isoformat(timespec="milliseconds")
+    before = apps(args.device)
+    (folder / "apps-before.json").write_text(json.dumps(before, indent=1, sort_keys=True))
+    summary["apps_before"] = {"count": len(before), "atin_app": before.get(ATIN_APP), "probe": probe_ids(before)}
+    say(f"{now()}  apps before: {len(before)} developer apps; {ATIN_APP} {before.get(ATIN_APP)}; probe ids "
+        f"{probe_ids(before)}")
+    common = {"FAMILIAR_SERVER": args.server, "FAMILIAR_INPUT_FILE": f"bundle:{CLIP}", "FAMILIAR_RESET": "1",
+              "FAMILIAR_WORDS": "off"}
+    if not args.voice:
+        common["FAMILIAR_SPEECH"] = "silent"
+    def interrupted(signum: int, _frame: object) -> None:
+        raise SystemExit(f"device-drive: stopped by signal {signal.Signals(signum).name}")
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupted)     # so `finally` runs: the probe never stays on the phone
+    try:
+        for n, key in enumerate(chosen, 1):
+            if not unlocked(args.device):
+                die("the phone is locked: unlock it and run again")
+            check_room(args.server)             # again before each run: the room may have gone since the build
+            run = RUNS[key]
+            results[key] = ui_test(run, xctestrun, args.device, {**common, **run.env}, folder, shots_dir, n)
+            r = results[key]
+            say(f"{now()}  {key}: {'passed' if r['ok'] else 'FAILED'} in {r['seconds']} s"
+                + ("" if r["ok"] else f": {' | '.join(r['failures'][:3])}"))
+        during = apps(args.device)
+        (folder / "apps-during.json").write_text(json.dumps(during, indent=1, sort_keys=True))
+        summary["apps_during"] = {"count": len(during), "probe": probe_ids(during)}
+    finally:
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)     # the removal itself is never cut short
+        try:
+            removed = remove_probe(args.device)
+            after = apps(args.device)
+        except Exception as e:  # noqa: BLE001
+            say(f"{now()}  COULD NOT REMOVE THE PROBE ({e}): `scripts/device-drive --remove` once the phone is back")
+            raise
+        (folder / "apps-after.json").write_text(json.dumps(after, indent=1, sort_keys=True))
+        others_before = {k: v for k, v in before.items() if k not in probe_ids(before)}
+        others_after = {k: v for k, v in after.items() if k not in probe_ids(after)}
+        untouched = others_before == others_after
+        changed = app_changes(others_before, others_after)
+        summary["apps_after"] = {"count": len(after), "atin_app": after.get(ATIN_APP), "probe": probe_ids(after),
+                                 "removed": removed, "others_unchanged": untouched, "changed": changed}
+        say(f"{now()}  removed {removed}; apps after: {len(after)}; {ATIN_APP} {after.get(ATIN_APP)}; probe ids "
+            f"{probe_ids(after)}; every other app as before: {untouched}")
+        for line in changed:
+            say(f"  APP LIST CHANGED: {line}")
+
+    summary["runs"] = {k: {kk: vv for kk, vv in r.items() if kk != "checks"} for k, r in results.items()}
+    (folder / "checks.json").write_text(json.dumps({k: r["checks"] for k, r in results.items()}, indent=1))
+    summary["steps"] = verdicts(results)
+    summary["server_sessions"] = server_sessions(args.server, since)
+    summary["finished"] = now()
+    (folder / "summary.json").write_text(json.dumps(summary, indent=1))
+    if args.screens:
+        args.screens.mkdir(parents=True, exist_ok=True)
+        for f in sorted(shots_dir.glob("*.png")):
+            shutil.copy2(f, args.screens / f"{stamp}-{f.name}")
+    say("")
+    for r in results.values():
+        say(f"  {r['run']:8} {r['test']:56} {'passed' if r['ok'] else 'FAILED':7} {r['seconds']:6.1f} s  "
+            f"{len(r['screens'])} screenshots")
+    say("")
+    for s in summary["steps"]:
+        say(f"  {s['step']}. {s['name']:24} {s['verdict']:8} {s['evidence']}")
+    for s in summary["server_sessions"].get("sessions", []):
+        say(f"  server {s['session_id']} ({s['mode']}): events {' '.join(s['events'])}; cards {s['cards']}; "
+            f"proposals {s['proposals']}")
+    if "error" in summary["server_sessions"]:
+        say(f"  server sessions not read: {summary['server_sessions']['error']}")
+    say(f"\n{now()}  summary {folder / 'summary.json'}")
+    for line in summary["apps_after"]["changed"]:
+        say(f"  APP LIST CHANGED: {line}")
+    if summary["apps_after"]["probe"]:
+        say(f"  PROBE STILL ON THE PHONE: {summary['apps_after']['probe']} (scripts/device-drive --remove)")
+    ran = [s for s in summary["steps"] if s["verdict"] != "not run"]
+    clean = not summary["apps_after"]["probe"] and summary["apps_after"]["others_unchanged"]
+    return 0 if ran and all(s["verdict"] == "passed" for s in ran) and clean else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

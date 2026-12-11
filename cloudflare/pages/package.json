@@ -1,0 +1,13 @@
+{
+  "name": "familiar-pages",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker serving unguessable-token talk pages from a SQLite Durable Object",
+  "scripts": {
+    "test": "bash test/run.sh"
+  },
+  "devDependencies": {
+    "wrangler": "4.170.0"
+  }
+}

@@ -1,0 +1,1798 @@
+{
+ "version": "acb2eded8b1bbcfe",
+ "event": "Synthetic Gathering",
+ "zone": "America/Los_Angeles",
+ "read": "2026-12-02 22:57 PST",
+ "source": "https://example.org/conference/schedule",
+ "days": [
+  {
+   "date": "2026-12-04",
+   "name": "Friday December 4",
+   "sessions": [
+    {
+     "id": "101",
+     "date": "2026-12-04",
+     "start": "14:00",
+     "end": "16:00",
+     "starts_at": "2026-12-04T14:00:00-08:00",
+     "ends_at": "2026-12-04T16:00:00-08:00",
+     "stage": "Main hall",
+     "kind": "checkin",
+     "title": "Arrival and badges",
+     "label": "Arrival and badges",
+     "topic": "",
+     "speakers": [],
+     "description": "Collect a badge at the front desk.",
+     "url": "https://example.org/conference/schedule/101",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "102",
+     "date": "2026-12-04",
+     "start": "16:00",
+     "end": "16:30",
+     "starts_at": "2026-12-04T16:00:00-08:00",
+     "ends_at": "2026-12-04T16:30:00-08:00",
+     "stage": "Main hall",
+     "kind": "plenary",
+     "title": "Welcome",
+     "label": "Welcome",
+     "topic": "",
+     "speakers": [
+      {
+       "name": "Wren Halloway",
+       "slug": "wren-halloway"
+      }
+     ],
+     "description": "The weekend's hosts open the gathering.",
+     "url": "https://example.org/conference/schedule/102",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "103",
+     "date": "2026-12-04",
+     "start": "16:30",
+     "end": "17:00",
+     "starts_at": "2026-12-04T16:30:00-08:00",
+     "ends_at": "2026-12-04T17:00:00-08:00",
+     "stage": "Stage 1",
+     "kind": "talk",
+     "title": "Sabine Krol: Maps That Change Their Minds",
+     "label": "Sabine Krol",
+     "topic": "Maps That Change Their Minds",
+     "speakers": [
+      {
+       "name": "Sabine Krol",
+       "slug": "sabine-krol"
+      }
+     ],
+     "description": "Maps that update themselves as a town argues about its streets.",
+     "url": "https://example.org/conference/schedule/103",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "104",
+     "date": "2026-12-04",
+     "start": "16:30",
+     "end": "17:00",
+     "starts_at": "2026-12-04T16:30:00-08:00",
+     "ends_at": "2026-12-04T17:00:00-08:00",
+     "stage": "Stage 2",
+     "kind": "talk",
+     "title": "Idris Fenwick",
+     "label": "Idris Fenwick",
+     "topic": "",
+     "speakers": [
+      {
+       "name": "Idris Fenwick",
+       "slug": "idris-fenwick"
+      }
+     ],
+     "description": "Notes from ten years of community radio.",
+     "url": "https://example.org/conference/schedule/104",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "105",
+     "date": "2026-12-04",
+     "start": "17:00",
+     "end": "17:30",
+     "starts_at": "2026-12-04T17:00:00-08:00",
+     "ends_at": "2026-12-04T17:30:00-08:00",
+     "stage": "Stage 1",
+     "kind": "talk",
+     "title": "Marisol Okafor and Tobias Venn: Two Gardens",
+     "label": "Marisol Okafor and Tobias Venn",
+     "topic": "Two Gardens",
+     "speakers": [
+      {
+       "name": "Marisol Okafor",
+       "slug": "marisol-okafor"
+      },
+      {
+       "name": "Tobias Venn",
+       "slug": "tobias-venn"
+      }
+     ],
+     "description": "Two gardens, one planted by a committee and one by a single stubborn neighbour.",
+     "url": "https://example.org/conference/schedule/105",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "106",
+     "date": "2026-12-04",
+     "start": "17:30",
+     "end": "18:00",
+     "starts_at": "2026-12-04T17:30:00-08:00",
+     "ends_at": "2026-12-04T18:00:00-08:00",
+     "stage": "Stage 2",
+     "kind": "talk",
+     "title": "Saskia Taviani on Spore Prints",
+     "label": "Saskia Taviani",
+     "topic": "Spore Prints",
+     "speakers": [
+      {
+       "name": "Saskia Taviani",
+       "slug": "saskia-taviani"
+      }
+     ],
+     "description": "What a mushroom leaves on paper overnight.",
+     "url": "https://example.org/conference/schedule/106",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "107",
+     "date": "2026-12-04",
+     "start": "18:00",
+     "end": "19:30",
+     "starts_at": "2026-12-04T18:00:00-08:00",
+     "ends_at": "2026-12-04T19:30:00-08:00",
+     "stage": "Main hall",
+     "kind": "meal",
+     "title": "Dinner",
+     "label": "Dinner",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/107",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "108",
+     "date": "2026-12-04",
+     "start": "19:30",
+     "end": "21:00",
+     "starts_at": "2026-12-04T19:30:00-08:00",
+     "ends_at": "2026-12-04T21:00:00-08:00",
+     "stage": "Main hall",
+     "kind": "social",
+     "title": "Music on the lawn",
+     "label": "Music on the lawn",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/108",
+     "tags": [],
+     "going": null
+    }
+   ]
+  },
+  {
+   "date": "2026-12-05",
+   "name": "Saturday December 5",
+   "sessions": [
+    {
+     "id": "201",
+     "date": "2026-12-05",
+     "start": "08:30",
+     "end": "09:30",
+     "starts_at": "2026-12-05T08:30:00-08:00",
+     "ends_at": "2026-12-05T09:30:00-08:00",
+     "stage": "Main hall",
+     "kind": "checkin",
+     "title": "Check-in and coffee",
+     "label": "Check-in and coffee",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/201",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "202",
+     "date": "2026-12-05",
+     "start": "09:30",
+     "end": "10:00",
+     "starts_at": "2026-12-05T09:30:00-08:00",
+     "ends_at": "2026-12-05T10:00:00-08:00",
+     "stage": "Main hall",
+     "kind": "plenary",
+     "title": "Opening circle",
+     "label": "Opening circle",
+     "topic": "",
+     "speakers": [
+      {
+       "name": "Wren Halloway",
+       "slug": "wren-halloway"
+      }
+     ],
+     "description": "The day's shape, and how to find each stage.",
+     "url": "https://example.org/conference/schedule/202",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "203",
+     "date": "2026-12-05",
+     "start": "10:00",
+     "end": "10:30",
+     "starts_at": "2026-12-05T10:00:00-08:00",
+     "ends_at": "2026-12-05T10:30:00-08:00",
+     "stage": "Stage 1",
+     "kind": "talk",
+     "title": "Marisol Okafor",
+     "label": "Marisol Okafor",
+     "topic": "",
+     "speakers": [
+      {
+       "name": "Marisol Okafor",
+       "slug": "marisol-okafor"
+      }
+     ],
+     "description": "On keeping seed libraries in public schools.",
+     "url": "https://example.org/conference/schedule/203",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "204",
+     "date": "2026-12-05",
+     "start": "10:00",
+     "end": "10:45",
+     "starts_at": "2026-12-05T10:00:00-08:00",
+     "ends_at": "2026-12-05T10:45:00-08:00",
+     "stage": "Stage 2",
+     "kind": "talk",
+     "title": "Tobias Venn: Soil as a Ledger",
+     "label": "Tobias Venn",
+     "topic": "Soil as a Ledger",
+     "speakers": [
+      {
+       "name": "Tobias Venn",
+       "slug": "tobias-venn"
+      }
+     ],
+     "description": "Reading a field's history in its soil.",
+     "url": "https://example.org/conference/schedule/204",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "205",
+     "date": "2026-12-05",
+     "start": "10:45",
+     "end": "11:15",
+     "starts_at": "2026-12-05T10:45:00-08:00",
+     "ends_at": "2026-12-05T11:15:00-08:00",
+     "stage": "Stage 1",
+     "kind": "talk",
+     "title": "Priya Lindqvist on Tidal Memory in Coastal Towns",
+     "label": "Priya Lindqvist",
+     "topic": "Tidal Memory in Coastal Towns",
+     "speakers": [
+      {
+       "name": "Priya Lindqvist",
+       "slug": "priya-lindqvist"
+      }
+     ],
+     "description": "How coastal towns remember the tide.",
+     "url": "https://example.org/conference/schedule/205",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "206",
+     "date": "2026-12-05",
+     "start": "12:00",
+     "end": "13:00",
+     "starts_at": "2026-12-05T12:00:00-08:00",
+     "ends_at": "2026-12-05T13:00:00-08:00",
+     "stage": "Main hall",
+     "kind": "meal",
+     "title": "Lunch",
+     "label": "Lunch",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/206",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "207",
+     "date": "2026-12-05",
+     "start": "13:00",
+     "end": "13:30",
+     "starts_at": "2026-12-05T13:00:00-08:00",
+     "ends_at": "2026-12-05T13:30:00-08:00",
+     "stage": "Stage 1",
+     "kind": "tba",
+     "title": "To be announced",
+     "label": "To be announced",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/207",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "208",
+     "date": "2026-12-05",
+     "start": "13:00",
+     "end": "14:00",
+     "starts_at": "2026-12-05T13:00:00-08:00",
+     "ends_at": "2026-12-05T14:00:00-08:00",
+     "stage": "Stage 2",
+     "kind": "workshop",
+     "title": "Kites, Kelp and Consensus",
+     "label": "Dov Arkwright",
+     "topic": "Kites, Kelp and Consensus",
+     "speakers": [
+      {
+       "name": "Dov Arkwright",
+       "slug": null
+      }
+     ],
+     "description": "Build a kite from kelp paper and agree on its colour.",
+     "url": "https://example.org/conference/schedule/208",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "209",
+     "date": "2026-12-05",
+     "start": "14:30",
+     "end": "15:15",
+     "starts_at": "2026-12-05T14:30:00-08:00",
+     "ends_at": "2026-12-05T15:15:00-08:00",
+     "stage": "Stage 1",
+     "kind": "talk",
+     "title": "Esme Achterberg: Weather We Remember",
+     "label": "Esme Achterberg",
+     "topic": "Weather We Remember",
+     "speakers": [
+      {
+       "name": "Esme Achterberg",
+       "slug": "esme-achterberg"
+      }
+     ],
+     "description": "Oral histories of storms.",
+     "url": "https://example.org/conference/schedule/209",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "210",
+     "date": "2026-12-05",
+     "start": "15:00",
+     "end": "16:00",
+     "starts_at": "2026-12-05T15:00:00-08:00",
+     "ends_at": "2026-12-05T16:00:00-08:00",
+     "stage": "Stage 1",
+     "kind": "talk",
+     "title": "Anneliese Moraga: Listening to Rivers",
+     "label": "Anneliese Moraga",
+     "topic": "Listening to Rivers",
+     "speakers": [
+      {
+       "name": "Anneliese Moraga",
+       "slug": "anneliese-moraga"
+      }
+     ],
+     "description": "Hydrophones in six rivers, and what they told a town council.",
+     "url": "https://example.org/conference/schedule/210",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "211",
+     "date": "2026-12-05",
+     "start": "15:30",
+     "end": "16:15",
+     "starts_at": "2026-12-05T15:30:00-08:00",
+     "ends_at": "2026-12-05T16:15:00-08:00",
+     "stage": "Stage 2",
+     "kind": "panel",
+     "title": "What the Orchard Remembers: Grafting, Patience and the Long Arithmetic of Trees That Outlive Their Planters",
+     "label": "Hollis Farrant and June Abernathy-Qi and Ravi Solberg",
+     "topic": "What the Orchard Remembers: Grafting, Patience and the Long Arithmetic of Trees That Outlive Their Planters",
+     "speakers": [
+      {
+       "name": "Hollis Farrant",
+       "slug": "hollis-farrant"
+      },
+      {
+       "name": "June Abernathy-Qi",
+       "slug": "june-abernathy-qi"
+      },
+      {
+       "name": "Ravi Solberg",
+       "slug": "ravi-solberg"
+      }
+     ],
+     "description": "Three growers on planting for people they will never meet.",
+     "url": "https://example.org/conference/schedule/211",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "212",
+     "date": "2026-12-05",
+     "start": "16:30",
+     "end": "17:00",
+     "starts_at": "2026-12-05T16:30:00-08:00",
+     "ends_at": "2026-12-05T17:00:00-08:00",
+     "stage": "Stage 1",
+     "kind": "talk",
+     "title": "Cosima Ferreira-Lund",
+     "label": "Cosima Ferreira-Lund",
+     "topic": "",
+     "speakers": [
+      {
+       "name": "Cosima Ferreira-Lund",
+       "slug": "cosima-ferreira-lund"
+      }
+     ],
+     "description": "Libraries of tools, lent like books.",
+     "url": "https://example.org/conference/schedule/212",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "213",
+     "date": "2026-12-05",
+     "start": "16:30",
+     "end": "17:15",
+     "starts_at": "2026-12-05T16:30:00-08:00",
+     "ends_at": "2026-12-05T17:15:00-08:00",
+     "stage": "Stage 2",
+     "kind": "talk",
+     "title": "Bram Oyelaran and Saskia Taviani: Mycelial Networks as Infrastructure",
+     "label": "Bram Oyelaran and Saskia Taviani",
+     "topic": "Mycelial Networks as Infrastructure",
+     "speakers": [
+      {
+       "name": "Bram Oyelaran",
+       "slug": "bram-oyelaran"
+      },
+      {
+       "name": "Saskia Taviani",
+       "slug": "saskia-taviani"
+      }
+     ],
+     "description": "Fungal networks as a model for shared infrastructure.",
+     "url": "https://example.org/conference/schedule/213",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "214",
+     "date": "2026-12-05",
+     "start": "17:15",
+     "end": "17:45",
+     "starts_at": "2026-12-05T17:15:00-08:00",
+     "ends_at": "2026-12-05T17:45:00-08:00",
+     "stage": "Stage 1",
+     "kind": "lightning",
+     "title": "Lightning talks",
+     "label": "Tamsin Rook and Yusuf Brandt and Oleander Pike and Halvard Eng and Noor Castellane",
+     "topic": "Lightning talks",
+     "speakers": [
+      {
+       "name": "Tamsin Rook",
+       "slug": "tamsin-rook"
+      },
+      {
+       "name": "Yusuf Brandt",
+       "slug": "yusuf-brandt"
+      },
+      {
+       "name": "Oleander Pike",
+       "slug": null
+      },
+      {
+       "name": "Halvard Eng",
+       "slug": null
+      },
+      {
+       "name": "Noor Castellane",
+       "slug": null
+      }
+     ],
+     "description": "Five talks of five minutes.",
+     "url": "https://example.org/conference/schedule/214",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "215",
+     "date": "2026-12-05",
+     "start": "18:00",
+     "end": "19:30",
+     "starts_at": "2026-12-05T18:00:00-08:00",
+     "ends_at": "2026-12-05T19:30:00-08:00",
+     "stage": "Main hall",
+     "kind": "meal",
+     "title": "Dinner",
+     "label": "Dinner",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/215",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "216",
+     "date": "2026-12-05",
+     "start": "19:30",
+     "end": null,
+     "starts_at": "2026-12-05T19:30:00-08:00",
+     "ends_at": null,
+     "stage": "Main hall",
+     "kind": "social",
+     "title": "Evening fire and songs",
+     "label": "Evening fire and songs",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/216",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "217",
+     "date": "2026-12-05",
+     "start": "20:00",
+     "end": "20:30",
+     "starts_at": "2026-12-05T20:00:00-08:00",
+     "ends_at": "2026-12-05T20:30:00-08:00",
+     "stage": "Stage 2",
+     "kind": "talk",
+     "title": "Lucan Mbeki: Night Walks and the Commons",
+     "label": "Lucan Mbeki",
+     "topic": "Night Walks and the Commons",
+     "speakers": [
+      {
+       "name": "Lucan Mbeki",
+       "slug": "lucan-mbeki"
+      }
+     ],
+     "description": "Walking a city after dark, together.",
+     "url": "https://example.org/conference/schedule/217",
+     "tags": [],
+     "going": null
+    }
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "name": "Sunday December 6",
+   "sessions": [
+    {
+     "id": "301",
+     "date": "2026-12-06",
+     "start": "09:00",
+     "end": "09:30",
+     "starts_at": "2026-12-06T09:00:00-08:00",
+     "ends_at": "2026-12-06T09:30:00-08:00",
+     "stage": "Main hall",
+     "kind": "checkin",
+     "title": "Coffee",
+     "label": "Coffee",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/301",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "302",
+     "date": "2026-12-06",
+     "start": "09:30",
+     "end": "10:00",
+     "starts_at": "2026-12-06T09:30:00-08:00",
+     "ends_at": "2026-12-06T10:00:00-08:00",
+     "stage": "Stage 1",
+     "kind": "talk",
+     "title": "Ravi Solberg: Seed Banks as Archives",
+     "label": "Ravi Solberg",
+     "topic": "Seed Banks as Archives",
+     "speakers": [
+      {
+       "name": "Ravi Solberg",
+       "slug": "ravi-solberg"
+      }
+     ],
+     "description": "Seed banks kept like archives, and archives kept like seed banks.",
+     "url": "https://example.org/conference/schedule/302",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "303",
+     "date": "2026-12-06",
+     "start": "09:30",
+     "end": "10:15",
+     "starts_at": "2026-12-06T09:30:00-08:00",
+     "ends_at": "2026-12-06T10:15:00-08:00",
+     "stage": "Stage 2",
+     "kind": "talk",
+     "title": "June Abernathy-Qi",
+     "label": "June Abernathy-Qi",
+     "topic": "",
+     "speakers": [
+      {
+       "name": "June Abernathy-Qi",
+       "slug": "june-abernathy-qi"
+      }
+     ],
+     "description": "Grafting workshops for children.",
+     "url": "https://example.org/conference/schedule/303",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "304",
+     "date": "2026-12-06",
+     "start": "10:30",
+     "end": "11:30",
+     "starts_at": "2026-12-06T10:30:00-08:00",
+     "ends_at": "2026-12-06T11:30:00-08:00",
+     "stage": "Main hall",
+     "kind": "plenary",
+     "title": "Closing circle",
+     "label": "Closing circle",
+     "topic": "",
+     "speakers": [
+      {
+       "name": "Wren Halloway",
+       "slug": "wren-halloway"
+      },
+      {
+       "name": "Hollis Farrant",
+       "slug": "hollis-farrant"
+      }
+     ],
+     "description": "What we take home.",
+     "url": "https://example.org/conference/schedule/304",
+     "tags": [],
+     "going": null
+    },
+    {
+     "id": "305",
+     "date": "2026-12-06",
+     "start": "11:30",
+     "end": "12:30",
+     "starts_at": "2026-12-06T11:30:00-08:00",
+     "ends_at": "2026-12-06T12:30:00-08:00",
+     "stage": "Main hall",
+     "kind": "meal",
+     "title": "Farewell lunch",
+     "label": "Farewell lunch",
+     "topic": "",
+     "speakers": [],
+     "description": "",
+     "url": "https://example.org/conference/schedule/305",
+     "tags": [],
+     "going": null
+    }
+   ]
+  }
+ ],
+ "speakers": [
+  {
+   "slug": "anneliese-moraga",
+   "name": "Anneliese Moraga",
+   "line": "Acoustic ecologist; put hydrophones in six rivers for a town council.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/anneliese-moraga",
+   "photo": false,
+   "sessions": [
+    "210"
+   ],
+   "person": {
+    "slug": "anneliese-moraga",
+    "name": "Anneliese Moraga",
+    "one_line": "Acoustic ecologist; put hydrophones in six rivers for a town council.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Anneliese?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T15:00:00-08:00",
+      "ends_at": "2026-12-05T16:00:00-08:00",
+      "stage": "Stage 1",
+      "title": "Anneliese Moraga: Listening to Rivers",
+      "description": "Hydrophones in six rivers, and what they told a town council.",
+      "url": "https://example.org/conference/schedule/210"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Acoustic ecologist; put hydrophones in six rivers for a town council.",
+     "about": "Anneliese Moraga works with neighbours on shared things.",
+     "links": [
+      "https://example.com/anneliese-moraga"
+     ],
+     "url": "https://example.org/conference/people/anneliese-moraga"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/anneliese-moraga",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/anneliese-moraga",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "bram-oyelaran",
+   "name": "Bram Oyelaran",
+   "line": "Mycologist studying fungal networks under urban parks.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/bram-oyelaran",
+   "photo": false,
+   "sessions": [
+    "213"
+   ],
+   "person": {
+    "slug": "bram-oyelaran",
+    "name": "Bram Oyelaran",
+    "one_line": "Mycologist studying fungal networks under urban parks.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Bram?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T16:30:00-08:00",
+      "ends_at": "2026-12-05T17:15:00-08:00",
+      "stage": "Stage 2",
+      "title": "Bram Oyelaran and Saskia Taviani: Mycelial Networks as Infrastructure",
+      "description": "Fungal networks as a model for shared infrastructure.",
+      "url": "https://example.org/conference/schedule/213"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Mycologist studying fungal networks under urban parks.",
+     "about": "Bram Oyelaran works with neighbours on shared things.",
+     "links": [
+      "https://example.com/bram-oyelaran"
+     ],
+     "url": "https://example.org/conference/people/bram-oyelaran"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/bram-oyelaran",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/bram-oyelaran",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "cosima-ferreira-lund",
+   "name": "Cosima Ferreira-Lund",
+   "line": "Founder of a tool library network across four cities.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/cosima-ferreira-lund",
+   "photo": false,
+   "sessions": [
+    "212"
+   ],
+   "person": {
+    "slug": "cosima-ferreira-lund",
+    "name": "Cosima Ferreira-Lund",
+    "one_line": "Founder of a tool library network across four cities.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Cosima?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T16:30:00-08:00",
+      "ends_at": "2026-12-05T17:00:00-08:00",
+      "stage": "Stage 1",
+      "title": "Cosima Ferreira-Lund",
+      "description": "Libraries of tools, lent like books.",
+      "url": "https://example.org/conference/schedule/212"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Founder of a tool library network across four cities.",
+     "about": "Cosima Ferreira-Lund works with neighbours on shared things.",
+     "links": [
+      "https://example.com/cosima-ferreira-lund"
+     ],
+     "url": "https://example.org/conference/people/cosima-ferreira-lund"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/cosima-ferreira-lund",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/cosima-ferreira-lund",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "esme-achterberg",
+   "name": "Esme Achterberg",
+   "line": "Collects people's memories of storms for a public weather archive.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/esme-achterberg",
+   "photo": false,
+   "sessions": [
+    "209"
+   ],
+   "person": {
+    "slug": "esme-achterberg",
+    "name": "Esme Achterberg",
+    "one_line": "Collects people's memories of storms for a public weather archive.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Esme?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T14:30:00-08:00",
+      "ends_at": "2026-12-05T15:15:00-08:00",
+      "stage": "Stage 1",
+      "title": "Esme Achterberg: Weather We Remember",
+      "description": "Oral histories of storms.",
+      "url": "https://example.org/conference/schedule/209"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Collects people's memories of storms for a public weather archive.",
+     "about": "Esme Achterberg works with neighbours on shared things.",
+     "links": [
+      "https://example.com/esme-achterberg"
+     ],
+     "url": "https://example.org/conference/people/esme-achterberg"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/esme-achterberg",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/esme-achterberg",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "hollis-farrant",
+   "name": "Hollis Farrant",
+   "line": "Orchardist who grafts heritage apple varieties for village commons.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/hollis-farrant",
+   "photo": false,
+   "sessions": [
+    "211",
+    "304"
+   ],
+   "person": {
+    "slug": "hollis-farrant",
+    "name": "Hollis Farrant",
+    "one_line": "Orchardist who grafts heritage apple varieties for village commons.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Hollis?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T15:30:00-08:00",
+      "ends_at": "2026-12-05T16:15:00-08:00",
+      "stage": "Stage 2",
+      "title": "What the Orchard Remembers: Grafting, Patience and the Long Arithmetic of Trees That Outlive Their Planters",
+      "description": "Three growers on planting for people they will never meet.",
+      "url": "https://example.org/conference/schedule/211"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Orchardist who grafts heritage apple varieties for village commons.",
+     "about": "Hollis Farrant works with neighbours on shared things.",
+     "links": [
+      "https://example.com/hollis-farrant"
+     ],
+     "url": "https://example.org/conference/people/hollis-farrant"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/hollis-farrant",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/hollis-farrant",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "idris-fenwick",
+   "name": "Idris Fenwick",
+   "line": "Community radio producer for ten years in a valley town.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/idris-fenwick",
+   "photo": false,
+   "sessions": [
+    "104"
+   ],
+   "person": {
+    "slug": "idris-fenwick",
+    "name": "Idris Fenwick",
+    "one_line": "Community radio producer for ten years in a valley town.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Idris?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-04T16:30:00-08:00",
+      "ends_at": "2026-12-04T17:00:00-08:00",
+      "stage": "Stage 2",
+      "title": "Idris Fenwick",
+      "description": "Notes from ten years of community radio.",
+      "url": "https://example.org/conference/schedule/104"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Community radio producer for ten years in a valley town.",
+     "about": "Idris Fenwick works with neighbours on shared things.",
+     "links": [
+      "https://example.com/idris-fenwick"
+     ],
+     "url": "https://example.org/conference/people/idris-fenwick"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/idris-fenwick",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/idris-fenwick",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "saskia-taviani",
+   "name": "Saskia Taviani",
+   "line": "Artist who makes spore prints into large public murals.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/saskia-taviani",
+   "photo": false,
+   "sessions": [
+    "106",
+    "213"
+   ],
+   "person": {
+    "slug": "saskia-taviani",
+    "name": "Saskia Taviani",
+    "one_line": "Artist who makes spore prints into large public murals.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Saskia?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-04T17:30:00-08:00",
+      "ends_at": "2026-12-04T18:00:00-08:00",
+      "stage": "Stage 2",
+      "title": "Saskia Taviani on Spore Prints",
+      "description": "What a mushroom leaves on paper overnight.",
+      "url": "https://example.org/conference/schedule/106"
+     },
+     {
+      "starts_at": "2026-12-05T16:30:00-08:00",
+      "ends_at": "2026-12-05T17:15:00-08:00",
+      "stage": "Stage 2",
+      "title": "Bram Oyelaran and Saskia Taviani: Mycelial Networks as Infrastructure",
+      "description": "Fungal networks as a model for shared infrastructure.",
+      "url": "https://example.org/conference/schedule/213"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Artist who makes spore prints into large public murals.",
+     "about": "Saskia Taviani works with neighbours on shared things.",
+     "links": [
+      "https://example.com/saskia-taviani"
+     ],
+     "url": "https://example.org/conference/people/saskia-taviani"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/saskia-taviani",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/saskia-taviani",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "june-abernathy-qi",
+   "name": "June Abernathy-Qi",
+   "line": "Teaches grafting to children in city schoolyards.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/june-abernathy-qi",
+   "photo": false,
+   "sessions": [
+    "211",
+    "303"
+   ],
+   "person": {
+    "slug": "june-abernathy-qi",
+    "name": "June Abernathy-Qi",
+    "one_line": "Teaches grafting to children in city schoolyards.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, June?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T15:30:00-08:00",
+      "ends_at": "2026-12-05T16:15:00-08:00",
+      "stage": "Stage 2",
+      "title": "What the Orchard Remembers: Grafting, Patience and the Long Arithmetic of Trees That Outlive Their Planters",
+      "description": "Three growers on planting for people they will never meet.",
+      "url": "https://example.org/conference/schedule/211"
+     },
+     {
+      "starts_at": "2026-12-06T09:30:00-08:00",
+      "ends_at": "2026-12-06T10:15:00-08:00",
+      "stage": "Stage 2",
+      "title": "June Abernathy-Qi",
+      "description": "Grafting workshops for children.",
+      "url": "https://example.org/conference/schedule/303"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Teaches grafting to children in city schoolyards.",
+     "about": "June Abernathy-Qi works with neighbours on shared things.",
+     "links": [
+      "https://example.com/june-abernathy-qi"
+     ],
+     "url": "https://example.org/conference/people/june-abernathy-qi"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/june-abernathy-qi",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/june-abernathy-qi",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "lucan-mbeki",
+   "name": "Lucan Mbeki",
+   "line": "Organises night walks that map a city's shared spaces.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/lucan-mbeki",
+   "photo": false,
+   "sessions": [
+    "217"
+   ],
+   "person": {
+    "slug": "lucan-mbeki",
+    "name": "Lucan Mbeki",
+    "one_line": "Organises night walks that map a city's shared spaces.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Lucan?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T20:00:00-08:00",
+      "ends_at": "2026-12-05T20:30:00-08:00",
+      "stage": "Stage 2",
+      "title": "Lucan Mbeki: Night Walks and the Commons",
+      "description": "Walking a city after dark, together.",
+      "url": "https://example.org/conference/schedule/217"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Organises night walks that map a city's shared spaces.",
+     "about": "Lucan Mbeki works with neighbours on shared things.",
+     "links": [
+      "https://example.com/lucan-mbeki"
+     ],
+     "url": "https://example.org/conference/people/lucan-mbeki"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/lucan-mbeki",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/lucan-mbeki",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "marisol-okafor",
+   "name": "Marisol Okafor",
+   "line": "Seed librarian who put seed libraries into forty public schools.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/marisol-okafor",
+   "photo": false,
+   "sessions": [
+    "105",
+    "203"
+   ],
+   "person": {
+    "slug": "marisol-okafor",
+    "name": "Marisol Okafor",
+    "one_line": "Seed librarian who put seed libraries into forty public schools.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Marisol?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-04T17:00:00-08:00",
+      "ends_at": "2026-12-04T17:30:00-08:00",
+      "stage": "Stage 1",
+      "title": "Marisol Okafor and Tobias Venn: Two Gardens",
+      "description": "Two gardens, one planted by a committee and one by a single stubborn neighbour.",
+      "url": "https://example.org/conference/schedule/105"
+     },
+     {
+      "starts_at": "2026-12-05T10:00:00-08:00",
+      "ends_at": "2026-12-05T10:30:00-08:00",
+      "stage": "Stage 1",
+      "title": "Marisol Okafor",
+      "description": "On keeping seed libraries in public schools.",
+      "url": "https://example.org/conference/schedule/203"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Seed librarian who put seed libraries into forty public schools.",
+     "about": "Marisol Okafor works with neighbours on shared things.",
+     "links": [
+      "https://example.com/marisol-okafor"
+     ],
+     "url": "https://example.org/conference/people/marisol-okafor"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/marisol-okafor",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/marisol-okafor",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "priya-lindqvist",
+   "name": "Priya Lindqvist",
+   "line": "Oral historian of coastal towns and their tide records.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/priya-lindqvist",
+   "photo": false,
+   "sessions": [
+    "205"
+   ],
+   "person": {
+    "slug": "priya-lindqvist",
+    "name": "Priya Lindqvist",
+    "one_line": "Oral historian of coastal towns and their tide records.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Priya?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T10:45:00-08:00",
+      "ends_at": "2026-12-05T11:15:00-08:00",
+      "stage": "Stage 1",
+      "title": "Priya Lindqvist on Tidal Memory in Coastal Towns",
+      "description": "How coastal towns remember the tide.",
+      "url": "https://example.org/conference/schedule/205"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Oral historian of coastal towns and their tide records.",
+     "about": "Priya Lindqvist works with neighbours on shared things.",
+     "links": [
+      "https://example.com/priya-lindqvist"
+     ],
+     "url": "https://example.org/conference/people/priya-lindqvist"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/priya-lindqvist",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/priya-lindqvist",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "ravi-solberg",
+   "name": "Ravi Solberg",
+   "line": "Keeper of a regional seed bank run like a lending library.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/ravi-solberg",
+   "photo": false,
+   "sessions": [
+    "211",
+    "302"
+   ],
+   "person": {
+    "slug": "ravi-solberg",
+    "name": "Ravi Solberg",
+    "one_line": "Keeper of a regional seed bank run like a lending library.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Ravi?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T15:30:00-08:00",
+      "ends_at": "2026-12-05T16:15:00-08:00",
+      "stage": "Stage 2",
+      "title": "What the Orchard Remembers: Grafting, Patience and the Long Arithmetic of Trees That Outlive Their Planters",
+      "description": "Three growers on planting for people they will never meet.",
+      "url": "https://example.org/conference/schedule/211"
+     },
+     {
+      "starts_at": "2026-12-06T09:30:00-08:00",
+      "ends_at": "2026-12-06T10:00:00-08:00",
+      "stage": "Stage 1",
+      "title": "Ravi Solberg: Seed Banks as Archives",
+      "description": "Seed banks kept like archives, and archives kept like seed banks.",
+      "url": "https://example.org/conference/schedule/302"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Keeper of a regional seed bank run like a lending library.",
+     "about": "Ravi Solberg works with neighbours on shared things.",
+     "links": [
+      "https://example.com/ravi-solberg"
+     ],
+     "url": "https://example.org/conference/people/ravi-solberg"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/ravi-solberg",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/ravi-solberg",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "sabine-krol",
+   "name": "Sabine Krol",
+   "line": "Cartographer of maps that change as neighbours edit them.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/sabine-krol",
+   "photo": false,
+   "sessions": [
+    "103"
+   ],
+   "person": {
+    "slug": "sabine-krol",
+    "name": "Sabine Krol",
+    "one_line": "Cartographer of maps that change as neighbours edit them.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Sabine?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-04T16:30:00-08:00",
+      "ends_at": "2026-12-04T17:00:00-08:00",
+      "stage": "Stage 1",
+      "title": "Sabine Krol: Maps That Change Their Minds",
+      "description": "Maps that update themselves as a town argues about its streets.",
+      "url": "https://example.org/conference/schedule/103"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Cartographer of maps that change as neighbours edit them.",
+     "about": "Sabine Krol works with neighbours on shared things.",
+     "links": [
+      "https://example.com/sabine-krol"
+     ],
+     "url": "https://example.org/conference/people/sabine-krol"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/sabine-krol",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/sabine-krol",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "tamsin-rook",
+   "name": "Tamsin Rook",
+   "line": "Designer of open source furniture for shared kitchens.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/tamsin-rook",
+   "photo": false,
+   "sessions": [
+    "214"
+   ],
+   "person": {
+    "slug": "tamsin-rook",
+    "name": "Tamsin Rook",
+    "one_line": "Designer of open source furniture for shared kitchens.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Tamsin?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T17:15:00-08:00",
+      "ends_at": "2026-12-05T17:45:00-08:00",
+      "stage": "Stage 1",
+      "title": "Lightning talks",
+      "description": "Five talks of five minutes.",
+      "url": "https://example.org/conference/schedule/214"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Designer of open source furniture for shared kitchens.",
+     "about": "Tamsin Rook works with neighbours on shared things.",
+     "links": [
+      "https://example.com/tamsin-rook"
+     ],
+     "url": "https://example.org/conference/people/tamsin-rook"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/tamsin-rook",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/tamsin-rook",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "tobias-venn",
+   "name": "Tobias Venn",
+   "line": "Soil scientist who reads land use history from soil cores.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/tobias-venn",
+   "photo": false,
+   "sessions": [
+    "105",
+    "204"
+   ],
+   "person": {
+    "slug": "tobias-venn",
+    "name": "Tobias Venn",
+    "one_line": "Soil scientist who reads land use history from soil cores.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Tobias?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-04T17:00:00-08:00",
+      "ends_at": "2026-12-04T17:30:00-08:00",
+      "stage": "Stage 1",
+      "title": "Marisol Okafor and Tobias Venn: Two Gardens",
+      "description": "Two gardens, one planted by a committee and one by a single stubborn neighbour.",
+      "url": "https://example.org/conference/schedule/105"
+     },
+     {
+      "starts_at": "2026-12-05T10:00:00-08:00",
+      "ends_at": "2026-12-05T10:45:00-08:00",
+      "stage": "Stage 2",
+      "title": "Tobias Venn: Soil as a Ledger",
+      "description": "Reading a field's history in its soil.",
+      "url": "https://example.org/conference/schedule/204"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Soil scientist who reads land use history from soil cores.",
+     "about": "Tobias Venn works with neighbours on shared things.",
+     "links": [
+      "https://example.com/tobias-venn"
+     ],
+     "url": "https://example.org/conference/people/tobias-venn"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/tobias-venn",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/tobias-venn",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "wren-halloway",
+   "name": "Wren Halloway",
+   "line": "Convenor of the gathering; runs a residency for rural organisers.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/wren-halloway",
+   "photo": false,
+   "sessions": [
+    "102",
+    "202",
+    "304"
+   ],
+   "person": {
+    "slug": "wren-halloway",
+    "name": "Wren Halloway",
+    "one_line": "Convenor of the gathering; runs a residency for rural organisers.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Wren?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Convenor of the gathering; runs a residency for rural organisers.",
+     "about": "Wren Halloway works with neighbours on shared things.",
+     "links": [
+      "https://example.com/wren-halloway"
+     ],
+     "url": "https://example.org/conference/people/wren-halloway"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/wren-halloway",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/wren-halloway",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  },
+  {
+   "slug": "yusuf-brandt",
+   "name": "Yusuf Brandt",
+   "line": "Runs repair cafes in rented laundromats.",
+   "sounds_like": [],
+   "status": null,
+   "url": "https://example.org/conference/people/yusuf-brandt",
+   "photo": false,
+   "sessions": [
+    "214"
+   ],
+   "person": {
+    "slug": "yusuf-brandt",
+    "name": "Yusuf Brandt",
+    "one_line": "Runs repair cafes in rented laundromats.",
+    "look_for": "",
+    "openers": [
+     "What first drew you to this work, Yusuf?",
+     "What would you want a stranger to try at home after hearing you?"
+    ],
+    "photo": null,
+    "speaking": null,
+    "talks": [
+     {
+      "starts_at": "2026-12-05T17:15:00-08:00",
+      "ends_at": "2026-12-05T17:45:00-08:00",
+      "stage": "Stage 1",
+      "title": "Lightning talks",
+      "description": "Five talks of five minutes.",
+      "url": "https://example.org/conference/schedule/214"
+     }
+    ],
+    "listed_as": "",
+    "track": "",
+    "handles": "",
+    "lately": "",
+    "site_profile": {
+     "line": "Runs repair cafes in rented laundromats.",
+     "about": "Yusuf Brandt works with neighbours on shared things.",
+     "links": [
+      "https://example.com/yusuf-brandt"
+     ],
+     "url": "https://example.org/conference/people/yusuf-brandt"
+    },
+    "status": null,
+    "status_note": "",
+    "links": [
+     {
+      "kind": "profile",
+      "url": "https://example.org/conference/people/yusuf-brandt",
+      "label": "Profile"
+     },
+     {
+      "kind": "site",
+      "url": "https://example.com/yusuf-brandt",
+      "label": "Site"
+     }
+    ],
+    "x_bio": ""
+   },
+   "photo_url": null
+  }
+ ]
+}

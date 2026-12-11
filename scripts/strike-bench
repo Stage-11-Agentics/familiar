@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""How long a strike holds the publishing lock at a full day's size (docs/research/d3-strike.md, must-fix item 7).
+
+    scripts/strike-bench [--runs N] [--seconds S]     on Atlas, from a checkout with the environment (PYTHONPATH=.)
+
+Builds a made-up session folder with the row counts and bytes of the largest real session on Atlas (10.5 hours,
+counted Sun Dec 6; counts only, no content: `DAY` below), every row's text filler, then strikes its last S seconds
+(default 60) as `Live.strike` does under the lock: the transcript read for `began`, then `strike.strike_folder`. Each
+run strikes a fresh copy. Prints each run's time and the median, per file. The audio file is sparse (its length is
+real, its bytes are not), so zeroing costs only the span's own bytes, as on the real file.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import shutil
+import statistics
+import sys
+import tempfile
+import time
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from familiar import conversations as _fconv  # noqa: F401  (the server has it loaded; strike_digest imports it)
+from familiar import strike as fstrike
+
+DAY_S = 37_884.0                              # audio.pcm of 1,212,306,270 bytes at 16 kHz s16le: 10.5 hours
+# rows and bytes per file in that session (wc -lc, Sun Dec 6, 4:20 AM)
+DAY = {
+    "transcript.jsonl": (5456, 1_332_617), "words.jsonl": (9928, 2_695_264), "decisions.jsonl": (13627, 6_377_193),
+    "requests.jsonl": (14172, 5_162_115), "cards.jsonl": (412, 222_120), "unshown.jsonl": (1970, 343_801),
+    "renders.jsonl": (5792, 641_558), "energy.jsonl": (198, 287_615), "ledger.jsonl": (83, 78_654),
+    "events.jsonl": (73, 11_976), "more.jsonl": (21, 17_373), "digest.jsonl": (16, 244_568),
+    "met.jsonl": (13, 4_162), "marks.jsonl": (7, 19_072), "promises.jsonl": (6, 2_605), "converse.jsonl": (6, 1_399),
+    "leave.jsonl": (4, 1_606), "leave_pending.jsonl": (4, 735), "feedback.jsonl": (1, 877),
+}
+T0 = dt.datetime(2026, 12, 5, 9, 0, tzinfo=dt.timezone(dt.timedelta(hours=-8)))
+FILLER = "the made up room talks about lamps and rivers and the weather on a long afternoon "
+
+
+def at(audio_s: float) -> str:
+    return (T0 + dt.timedelta(seconds=audio_s)).isoformat(timespec="milliseconds")
+
+
+def row(name: str, i: int, n: int) -> dict[str, Any]:
+    """Row i of n in a file, its audio place spread evenly over the day, with the keys the strike reads."""
+    b = DAY_S * (i + 1) / n
+    a = max(0.0, b - min(8.0, DAY_S / n))
+    if name == "transcript.jsonl":
+        return {"type": "transcript", "id": f"t{i + 1}", "audio_start": round(a, 3), "audio_end": round(b, 3),
+                "emitted_at": at(b + 2)}
+    if name == "words.jsonl":
+        return {"row": "words", "id": f"w{i + 1}", "audio_start": round(a, 3), "audio_end": round(b, 3),
+                "at": at(b + 1)}
+    if name == "decisions.jsonl":
+        return {"at": at(b + 3), "audio_start": round(b - 30, 3), "audio_end": round(b, 3), "lane": "model",
+                **({"card_id": f"c{i // 33 + 1}"} if i % 33 == 0 else {})}
+    if name == "requests.jsonl":
+        return {"at": at(b + 3), "model": "claude-haiku-5-5", "in": 3120, "out": 64, "usd": 0.0001,
+                **({"tools": [{"name": "web_search", "query": "lamps and rivers"}]} if i % 50 == 0 else {})}
+    if name == "cards.jsonl":
+        return {"id": f"c{i + 1}", "kind": "day" if i % 20 == 0 else "person", "emitted_at": at(b + 4)}
+    if name in ("unshown.jsonl", "energy.jsonl", "more.jsonl", "leave.jsonl", "converse.jsonl", "events.jsonl"):
+        r: dict[str, Any] = {"at": at(b + 2), "emitted_at": at(b + 2), "level": 3}
+        if name == "more.jsonl":
+            r["id"] = f"c{i * 19 + 1}"
+        if name == "events.jsonl":
+            r.update(kind="say", id=f"e{i + 1}", ref=f"r{i + 1}")
+        return r
+    if name == "renders.jsonl":
+        return {"id": f"c{i + 1}", "emitted_at": at(b + 4), "rendered_at": at(b + 5)}
+    if name in ("ledger.jsonl", "met.jsonl", "promises.jsonl"):
+        return {"line_ids": [f"t{int(b / DAY_S * 5456)}"], "earlier_ids": [], "at": at(b)}
+    if name == "digest.jsonl":
+        return {"row": "digest", "n": i + 1, "read": [at(b - 600 + k) for k in range(0, 600, 7)], "highlights": []}
+    if name == "marks.jsonl":
+        return {"at": at(b), "audio": round(b, 3), "lines": [{"id": f"t{int(b / DAY_S * 5456)}"}]}
+    if name == "leave_pending.jsonl":
+        return {"place": int(b * fstrike.RATE)}
+    if name == "feedback.jsonl":
+        return {"lines": [{"id": f"t{int(b / DAY_S * 5456)}"}], "at": at(b)}
+    raise ValueError(name)
+
+
+def build(folder: Path) -> None:
+    for name, (n, size) in DAY.items():
+        per = size // max(1, n)
+        with open(folder / name, "w", encoding="utf-8") as f:
+            for i in range(n):
+                r = row(name, i, n)
+                pad = per - len(json.dumps(r, ensure_ascii=False)) - 12
+                if pad > 0 and name != "renders.jsonl":
+                    r["text"] = (FILLER * (pad // len(FILLER) + 1))[:pad]
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def one(template: Path, work: Path, seconds: float) -> dict[str, float]:
+    """One strike of the last `seconds` on a fresh copy: the seconds spent, by step."""
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir()
+    for p in template.iterdir():
+        shutil.copyfile(p, work / p.name)
+    with open(work / fstrike.AUDIO, "wb") as f:
+        f.truncate(int(DAY_S * fstrike.RATE) * 2)
+    spent: dict[str, float] = defaultdict(float)
+    real_rewrite, real_zero, real_digest = fstrike.rewrite, fstrike.zero_audio, fstrike.strike_digest
+
+    def rewrite(path: Path, edit: Any) -> int:
+        t = time.perf_counter()
+        try:
+            return real_rewrite(path, edit)
+        finally:
+            spent[path.name] += time.perf_counter() - t
+
+    def zero(path: Path, *a: Any, **k: Any) -> float:
+        t = time.perf_counter()
+        try:
+            return real_zero(path, *a, **k)
+        finally:
+            spent[path.name] += time.perf_counter() - t
+
+    def digest(*a: Any, **k: Any) -> int:
+        t = time.perf_counter()
+        try:
+            return real_digest(*a, **k)
+        finally:
+            spent["digest.jsonl"] += time.perf_counter() - t
+    fstrike.rewrite, fstrike.zero_audio, fstrike.strike_digest = rewrite, zero, digest
+    try:
+        start, end = DAY_S - seconds, DAY_S
+        t0 = time.perf_counter()
+        rows = fstrike.read_rows(work / "transcript.jsonl")         # Live.strike: self.session.rows(TRANSCRIPT)
+        since = fstrike.began([], start, fstrike.RATE, end, rows, now=T0 + dt.timedelta(seconds=end + 3))
+        spent["began (transcript read)"] = time.perf_counter() - t0
+        t1 = time.perf_counter()
+        struck = fstrike.strike_folder(work, start, end, since, fstrike.RATE)
+        spent["strike_folder"] = time.perf_counter() - t1
+        spent["total"] = time.perf_counter() - t0
+    finally:
+        fstrike.rewrite, fstrike.zero_audio, fstrike.strike_digest = real_rewrite, real_zero, real_digest
+    spent["rows struck"] = float(sum(struck.files.values()))
+    return dict(spent)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--runs", type=int, default=5)
+    ap.add_argument("--seconds", type=float, default=fstrike.DEFAULT_S)
+    args = ap.parse_args()
+    with tempfile.TemporaryDirectory(prefix="strike-bench-") as tmp:
+        template, work = Path(tmp) / "day", Path(tmp) / "work"
+        template.mkdir()
+        build(template)
+        mb = sum(p.stat().st_size for p in template.iterdir()) / 1e6
+        rows = sum(n for n, _ in DAY.values())
+        print(f"made-up day: {rows} rows, {mb:.1f} MB of JSONL, {DAY_S / 3600:.1f} h of audio; "
+              f"striking the last {args.seconds:.0f} s, {args.runs} runs")
+        runs = [one(template, work, args.seconds) for _ in range(args.runs)]
+    keys = sorted({k for r in runs for k in r}, key=lambda k: -statistics.median(r.get(k, 0.0) for r in runs))
+    for k in keys:
+        vals = [r.get(k, 0.0) for r in runs]
+        if k == "rows struck":
+            print(f"  {k:28} {int(vals[0])}")
+            continue
+        print(f"  {k:28} median {statistics.median(vals) * 1000:7.1f} ms   runs "
+              + " ".join(f"{v * 1000:.0f}" for v in vals))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,908 @@
+#!/usr/bin/env python3
+"""Familiar's end-to-end suite on Vela, a fresh cubesat per run (how to write a scenario: e2e/README.md).
+
+    scripts/e2e-vela [REF] [-k EXPR]     run the suite for REF (default: the working tree, uncommitted files included).
+                                         One screen: each scenario with its time. Exit 0 all passed, 1 a failure,
+                                         3 Vela is full, 4 the run itself broke
+    scripts/e2e-vela --status            the scheduled job's last check and last run, and the runs before it
+    scripts/e2e-vela --tick              what the timer does, now: test main if it has moved since the last test
+    scripts/e2e-vela --install           put this runner and its 15-minute timer on Vela, or update them
+    scripts/e2e-vela --uninstall         remove the timer, the runner and its forge key; run records stay
+
+A RUN. This file's source goes to Vela over ssh with the tree behind it (`git archive` of REF, or the working tree's
+tracked files as they stand plus untracked ones under `familiar/`, `e2e/`, `checks/`, `tests/` and `scripts/`; never
+`ios/`, `g2/`, `prototype/` or `docs/`), so there is one implementation and nothing to install for a run by hand. On
+Vela it clones a cubesat from the gold snapshot (a ZFS clone, under a second), unpacks the tree in it, runs
+`pytest e2e -n <workers>` as an unprivileged user, runs any failure once more to tell a flaky scenario from a broken
+one, and deletes the cubesat. A run is one line in `~/.local/state/familiar-e2e/runs.jsonl` on Vela, with its times;
+its pytest output is kept beside it.
+
+THE CUBESAT. An Incus system container with no network device at all and no disk beyond its root: the suite needs
+neither (the model is a local fake, speech is scripted). It is capped (CPU, memory, processes) and runs below Vela's
+other fleets (`limits.cpu.priority`). A run is refused, exit 3, rather than squeeze Vela under its free-memory floor.
+Every instance this tool makes carries `user.familiar-e2e`, and it deletes only those.
+
+THE GOLD. What is slow to build, built once per `uv.lock`: Debian 13, uv, CPython 3.12 and the lock's packages, in
+`familiar-e2e-gold-<key>`, snapshot `gold`. It is the only step that uses the network (PyPI, GitHub for uv and
+CPython). Hearth is vendored in `hearth/` and comes with the tree under test, so a gold is built from the project's
+`pyproject.toml` and `uv.lock` alone, by a Mac's run or by the timer on Vela.
+
+THE TIMER (`--install`). A systemd user timer on Vela runs `tick` every 15 minutes: it asks the forge for
+`origin/main`, and only when main has moved since the last tested commit does it fetch that commit and run the suite.
+`status.json` holds the last check, the last run, and whether main is green or red. Mail goes to FAMILIAR_E2E_TO through
+FAMILIAR_E2E_NOTIFY's command (NOTIFY below) once when main turns red, once more only if other scenarios start
+failing, and once when it is green again. Vela reads the forge with a read-only deploy key that `--install` makes there
+(`~/.config/familiar-e2e/forge_key`, never copied off Vela); its public half is added to the repo once, by hand.
+The key stays on Vela's host: a cubesat gets the tree, never the key. The timer runs the copy of this file that
+`--install` put on Vela, so a commit changes what is tested, never what Vela's host runs.
+
+WHAT NEVER GOES TO VELA: a real canon, a session, `~/familiar-fixtures`, a key or a token. Standard library only
+(Python 3.9 or later here, 3.11 or later on Vela).
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as dt
+import fcntl
+import hashlib
+import io
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+from typing import Any
+
+HOST = os.environ.get("FAMILIAR_E2E_HOST", "vela")
+EXCLUDE = ("ios", "g2", "prototype", "docs")       # top-level folders the suite never reads
+UNTRACKED = ("familiar", "e2e", "checks", "tests", "scripts")   # where an untracked file is work in progress, and sent
+FORGE = os.environ.get("FAMILIAR_E2E_FORGE", "ssh://git@git.example.org:2222/example/familiar.git")   # read by key
+FORGE_HOST = os.environ.get("FAMILIAR_E2E_FORGE_HOST", "[git.example.org]:2222")   # as known_hosts names FORGE's host
+KEY_TITLE = "familiar-e2e-vela, read-only"         # the deploy key's name on the forge and its comment on Vela
+CAPTAIN = os.environ.get("FAMILIAR_E2E_TO", "maintainer")   # who hears when main turns red or green (NOTIFY's --to)
+
+IMAGE = "images:debian/13"
+UV_VERSION = "0.13.1"
+UV_SHA256 = "eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220"   # uv-x86_64-unknown-linux-gnu.tar.gz
+PYTHON = "3.12"
+PREFIX = "familiar-e2e"
+LABEL = "user.familiar-e2e"                        # on every instance this tool makes: gold, builder or run
+SNAP = "gold"
+ZONE = "America/Los_Angeles"
+
+BOX_CPU = 16                                       # limits.cpu of a run's cubesat
+BOX_MEM_GB = 12
+BOX_DISK_GB = 8
+CPU_PRIORITY = 4                                   # below Vela's other fleets (10; owner containers 5)
+WORKERS = 24                                       # pytest-xdist workers: scenarios wait far more than they compute
+FLOOR_GB = 24                                      # Vela keeps at least this much memory free beside a run at its cap
+MAX_BOXES = 4                                      # runs at once; a fifth waits
+SLOT_WAIT_S = 120
+RUN_CAP_S = 300                                    # a suite still running after this is killed with its cubesat
+STALE_S = {"run": 15 * 60, "builder": 40 * 60}     # older than this, it was abandoned by a dead caller: swept
+RERUN_AT_MOST = 12                                 # failures run once more to tell flaky from broken; more are not
+KEEP_GOLDS = 3
+KEEP_RUNS = 80
+BLOCKED_TICKS = 2                                  # consecutive blocked ticks before the Captain hears, once
+FLAKY_RUNS = 3                                     # runs in a row a scenario needed its second try: told once
+
+RESULTS_VERSION = 1                                # of the JSON e2e/conftest.py writes
+FULL_TICKS = 8                                     # consecutive ticks Vela was too full to run: told once
+
+EXIT_FAILED, EXIT_FULL, EXIT_BROKE, EXIT_NO_GOLD = 1, 3, 4, 10
+
+STATE = Path("~/.local/state/familiar-e2e").expanduser()
+SHARE = Path("~/.local/share/familiar-e2e").expanduser()
+CONFIG = Path("~/.config/familiar-e2e").expanduser()
+CACHE = Path("~/.cache/familiar-e2e").expanduser()
+UNITS = Path("~/.config/systemd/user").expanduser()
+VENV = "/opt/familiar-e2e/venv"
+# A command that sends one message, given `--to NAME --subject TEXT` and the body on stdin. Unset: nothing is sent,
+# and what is owed waits in the status's outbox (`--status` counts it).
+NOTIFY = shlex.split(os.environ.get("FAMILIAR_E2E_NOTIFY", ""))
+
+# Sent ahead of this file's source: reads it from stdin and runs it, leaving the rest of stdin (the tree) unread.
+BOOT = ('import sys; b = sys.stdin.buffer; s = b.read(int(b.readline())).decode(); '
+        'exec(compile(s, "e2e-vela", "exec"), {"__name__": "__main__", "SOURCE": s})')
+
+GOLD_RECIPE = r"""
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q >/dev/null
+apt-get install -y -q --no-install-recommends ca-certificates curl tzdata >/dev/null
+ln -sf "/usr/share/zoneinfo/$ZONE" /etc/localtime
+useradd -m -u 1000 -s /bin/bash runner
+curl -fsSL --retry 3 -o /tmp/uv.tgz \
+  "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
+echo "$UV_SHA256  /tmp/uv.tgz" | sha256sum -c - >/dev/null
+tar -xzf /tmp/uv.tgz -C /tmp
+install -m 755 /tmp/uv-x86_64-unknown-linux-gnu/uv /usr/local/bin/uv
+export UV_PYTHON_INSTALL_DIR=/opt/familiar-e2e/python UV_CACHE_DIR=/tmp/uv-cache UV_LINK_MODE=copy
+uv venv -q --python "$PYTHON" "$VENV"
+cd /build
+uv export -q --frozen --no-emit-project -o /build/requirements.txt
+uv pip install -q --python "$VENV/bin/python" --require-hashes --compile-bytecode -r /build/requirements.txt
+"$VENV/bin/python" -c "import aiohttp, anthropic, pytest, xdist"
+install -d -o runner -g runner /work
+rm -rf /tmp/uv.tgz /tmp/uv-x86_64-unknown-linux-gnu /tmp/uv-cache /build /var/lib/apt/lists/*
+"""
+
+SERVICE = """[Unit]
+Description=Familiar end-to-end suite: runs when origin/main has moved (scripts/e2e-vela)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/familiar-e2e/e2e-vela --on-vela tick
+Nice=10
+TimeoutStartSec=2400
+"""
+
+TIMER = """[Unit]
+Description=Familiar end-to-end suite, every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=30s
+RandomizedDelaySec=45s
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+class Stop(Exception):
+    """The run cannot go on: a message for the caller and an exit code."""
+
+    def __init__(self, message: str, code: int = EXIT_BROKE):
+        super().__init__(message)
+        self.code = code
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now().astimezone()
+
+
+def stamp(at: dt.datetime | None = None) -> str:
+    """Local time, ISO 8601 with its offset."""
+    return (at or now()).isoformat(timespec="seconds")
+
+
+def spoken(at: str | dt.datetime | None = None) -> str:
+    """Local time as a person reads it: `Wed Dec 2, 11:58 PM PST`."""
+    t = dt.datetime.fromisoformat(at) if isinstance(at, str) else (at or now())
+    t = t.astimezone()
+    return f"{t:%a %b} {t.day}, {t.hour % 12 or 12}:{t:%M} {'AM' if t.hour < 12 else 'PM'} {t:%Z}"
+
+
+def run(argv: list[str], *, stdin: bytes | None = None, timeout: float = 120, check: bool = True,
+        env: dict[str, str] | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    cp = subprocess.run(argv, input=stdin, capture_output=True, timeout=timeout, env=env, cwd=cwd, check=False,
+                        **({} if stdin is not None else {"stdin": subprocess.DEVNULL}))
+    if check and cp.returncode != 0:
+        tail = (cp.stderr or cp.stdout or b"").decode(errors="replace").strip()[-600:]
+        raise Stop(f"`{' '.join(argv[:6])}` exited {cp.returncode}: {tail}")
+    return cp
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def gold_name(lock_sha: str) -> str:
+    """The gold for one `uv.lock`, named by everything it is built from: a change to any of it is a new gold."""
+    made_from = "\n".join((IMAGE, UV_VERSION, UV_SHA256, PYTHON, VENV, ZONE, GOLD_RECIPE, lock_sha))
+    return f"{PREFIX}-gold-{sha256(made_from.encode())[:12]}"
+
+
+def gold_payload(lock: bytes, pyproject: bytes) -> bytes:
+    """What a gold is built from: the project's `pyproject.toml` and `uv.lock` (Hearth comes with the tree)."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=1) as out:
+        for name, data in (("pyproject.toml", pyproject), ("uv.lock", lock)):
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), 0o644
+            out.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+# =============================================================================================== this Mac's half ===
+
+def root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def git(*args: str, cwd: Path | None = None, binary: bool = False) -> Any:
+    cp = subprocess.run(["git", *args], cwd=cwd or root(), capture_output=True, check=False)
+    if cp.returncode != 0:
+        raise Stop(f"`git {' '.join(args[:4])}` failed: {cp.stderr.decode(errors='replace').strip()[-400:]}")
+    return cp.stdout if binary else cp.stdout.decode()
+
+
+def tree(ref: str | None) -> tuple[dict[str, Any], bytes, bytes, bytes]:
+    """What a run tests: its meta (label, sha, the commit's subject), the tree as a gzipped tar, and the bytes of its
+    `uv.lock` and `pyproject.toml`."""
+    if ref is None:
+        head = git("rev-parse", "HEAD").strip()
+        tracked = [n for n in git("ls-files", "-z", "--cached").split("\0") if n]
+        new = [n for n in git("ls-files", "-z", "--others", "--exclude-standard").split("\0") if n]
+        sent = [n for n in new if n.split("/")[0] in UNTRACKED]      # a stray copy of anything else stays here
+        left = sorted(set(new) - set(sent))
+        if sent:
+            print("untracked files sent with the tree: " + ", ".join(sent[:12])
+                  + (f" and {len(sent) - 12} more" if len(sent) > 12 else ""), file=sys.stderr)
+        if left:
+            print(f"untracked files NOT sent (only {', '.join(d + '/' for d in UNTRACKED)} are): "
+                  + ", ".join(left[:6]) + (f" and {len(left) - 6} more" if len(left) > 6 else ""), file=sys.stderr)
+        files = [n for n in [*tracked, *sent] if n.split("/")[0] not in EXCLUDE and (root() / n).is_file()]
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=1) as tar:
+            for n in files:
+                tar.add(root() / n, arcname=n, recursive=False)
+        dirty = bool(git("status", "--porcelain").strip())
+        meta = {"label": f"working tree at {head[:7]}" + (" with changes" if dirty else ""), "sha": head}
+        return meta, buf.getvalue(), (root() / "uv.lock").read_bytes(), (root() / "pyproject.toml").read_bytes()
+    sha = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").strip()
+    data = git("archive", "--format=tar.gz", sha, "--", ".", *[f":(exclude){d}" for d in EXCLUDE], binary=True)
+    meta = {"label": f"{ref} at {sha[:7]}", "sha": sha}
+    return meta, data, git("show", f"{sha}:uv.lock", binary=True), git("show", f"{sha}:pyproject.toml", binary=True)
+
+
+def on_vela(meta: dict[str, Any], payload: bytes = b"") -> int:
+    """Run this file's Vela half there, with `payload` on its stdin. Its output is the caller's; returns its exit."""
+    source = Path(__file__).read_bytes()
+    command = f"python3 -c {shlex.quote(BOOT)} --on-vela {shlex.quote(json.dumps(meta))}"
+    cp = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
+                         HOST, command], input=b"%d\n" % len(source) + source + payload, check=False)
+    if cp.returncode == 255:
+        raise Stop(f"ssh to {HOST} failed")
+    return cp.returncode
+
+
+def mac_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="scripts/e2e-vela", description="Familiar's end-to-end suite on Vela.")
+    ap.add_argument("ref", nargs="?", help="a commit, branch or tag (default: the working tree)")
+    ap.add_argument("-k", metavar="EXPR", help="only the scenarios pytest's -k EXPR selects")
+    ap.add_argument("--status", action="store_true", help="the scheduled job's status and the last runs")
+    ap.add_argument("--install", action="store_true", help="install or update the runner and its timer on Vela")
+    ap.add_argument("--uninstall", action="store_true", help="remove the timer, the runner and its key from Vela")
+    ap.add_argument("--tick", action="store_true", help="run the scheduled job's check of main now")
+    args = ap.parse_args(argv)
+    if args.install:                                      # with the forge's host key as this Mac already trusts it
+        found = subprocess.run(["ssh-keygen", "-F", FORGE_HOST], capture_output=True, text=True, check=False).stdout
+        return on_vela({"verb": "install",
+                        "known_hosts": "\n".join(x for x in found.splitlines() if x and not x.startswith("#"))})
+    for verb in ("status", "uninstall", "tick"):
+        if getattr(args, verb):
+            return on_vela({"verb": verb})
+    began = time.monotonic()
+    meta, tar, lock, pyproject = tree(args.ref)
+    meta.update(verb="run", kind="demand", who=os.uname().nodename.split(".")[0], lock_sha=sha256(lock),
+                select=args.k, workers=os.environ.get("FAMILIAR_E2E_WORKERS"))
+    code = on_vela(meta, tar)
+    if code == EXIT_NO_GOLD:
+        print(f"building the gold for this uv.lock on {HOST} (once per lock, about a minute)", flush=True)
+        code = on_vela({**meta, "verb": "gold"}, gold_payload(lock, pyproject))
+        if code == 0:
+            code = on_vela(meta, tar)
+    print(f"from this Mac: {time.monotonic() - began:.1f} s", flush=True)
+    return code
+
+
+# ================================================================================================= Vela's half ===
+
+def incus(*args: str, **kw: Any) -> subprocess.CompletedProcess:
+    return run(["incus", *args], **kw)
+
+
+def instances(role: str) -> list[dict[str, Any]]:
+    """This tool's instances of one role (`gold`, `builder`, `run`), oldest first."""
+    rows = json.loads(incus("list", f"{LABEL}={role}", "--format", "json").stdout or b"[]")
+    rows = [r for r in rows if (r.get("config") or {}).get(LABEL) == role and r["name"].startswith(PREFIX + "-")]
+    return sorted(rows, key=lambda r: (r.get("config") or {}).get("user.created", ""))
+
+
+def delete(name: str) -> None:
+    """Delete one instance, only if it is this tool's."""
+    cp = incus("config", "get", name, LABEL, check=False)
+    if cp.returncode == 0 and cp.stdout.decode().strip() in ("gold", "builder", "run"):
+        incus("delete", "--force", name, check=False, timeout=180)
+
+
+def sweep() -> None:
+    """Runs and builders abandoned by a caller that died (older than any live one can be): deleted."""
+    for role, limit in STALE_S.items():
+        for r in instances(role):
+            with contextlib.suppress(ValueError, KeyError):
+                born = dt.datetime.fromisoformat(r["config"]["user.created"])
+                if (now() - born).total_seconds() > limit:
+                    delete(r["name"])
+
+
+def free_gb() -> float:
+    """Memory Vela could give a run: MemAvailable, plus what ZFS's cache holds above its floor."""
+    avail = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) / 1024 ** 2
+    with contextlib.suppress(OSError, AttributeError):
+        arc = Path("/proc/spl/kstat/zfs/arcstats").read_text()
+        size, floor = (int(re.search(rf"^{k}\s+\d+\s+(\d+)", arc, re.M).group(1)) for k in ("size", "c_min"))
+        avail += max(0, size - floor) / 1024 ** 3
+    return avail
+
+
+def admit() -> None:
+    """A slot and the memory for one more cubesat, or Stop with EXIT_FULL."""
+    deadline = time.monotonic() + SLOT_WAIT_S
+    while len(instances("run")) >= MAX_BOXES:
+        if time.monotonic() > deadline:
+            raise Stop(f"{MAX_BOXES} runs are already under way on Vela", EXIT_FULL)
+        time.sleep(3)
+    free, boxes = free_gb(), len(instances("run")) + 1               # each may still grow to its cap
+    if free - BOX_MEM_GB * boxes < FLOOR_GB:
+        raise Stop(f"Vela is full: {free:.0f} GiB free, and {boxes} run{'s' if boxes > 1 else ''} may take "
+                   f"{BOX_MEM_GB * boxes} beside a floor of {FLOOR_GB}", EXIT_FULL)
+
+
+@contextlib.contextmanager
+def locked(name: str):
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / name, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def gold_ready(name: str) -> bool:
+    return incus("query", f"/1.0/instances/{name}/snapshots/{SNAP}", check=False).returncode == 0
+
+
+def build_gold(lock_sha: str, payload: bytes, say: Any = print) -> str:
+    """Build the gold for one `uv.lock` unless it exists. `payload` is the project's `pyproject.toml` and `uv.lock`
+    (`gold_payload`)."""
+    name = gold_name(lock_sha)
+    with locked("gold.lock"):
+        if gold_ready(name):
+            return name
+        began = time.monotonic()
+        builder = f"{PREFIX}-build-{name[-12:]}"
+        delete(builder)
+        delete(name)                                                 # a gold without its snapshot: a build cut short
+        try:
+            incus("init", IMAGE, builder, "--no-profiles", "-s", "default", "-c", f"{LABEL}=builder",
+                  "-c", f"user.created={stamp()}", "-c", "user.project=familiar", "-c", "boot.autostart=false",
+                  "-c", "limits.cpu=8", "-c", "limits.memory=8GiB", "-c", f"limits.cpu.priority={CPU_PRIORITY}",
+                  timeout=300)
+            if incus("config", "device", "set", builder, "root", f"size={BOX_DISK_GB}GiB", check=False).returncode:
+                incus("config", "device", "add", builder, "root", "disk", "path=/", "pool=default",
+                      f"size={BOX_DISK_GB}GiB")
+            incus("config", "device", "add", builder, "eth0", "nic", "network=incusbr0", "name=eth0")
+            incus("start", builder)
+            deadline = time.monotonic() + 60
+            while incus("exec", builder, "--", "getent", "hosts", "pypi.org", check=False).returncode != 0:
+                if time.monotonic() > deadline:
+                    raise Stop("the gold's builder has no network after 60 s")
+                time.sleep(1)
+            incus("exec", builder, "--", "sh", "-c", "mkdir -p /build && tar -xzf - -C /build", stdin=payload)
+            env = [x for kv in (f"UV_VERSION={UV_VERSION}", f"UV_SHA256={UV_SHA256}", f"PYTHON={PYTHON}",
+                                f"VENV={VENV}", f"ZONE={ZONE}") for x in ("--env", kv)]
+            incus("exec", builder, *env, "--", "bash", "-c", GOLD_RECIPE, timeout=900)
+            incus("stop", builder, timeout=120)
+            incus("config", "device", "remove", builder, "eth0")     # a clone is born with no network at all
+            incus("rename", builder, name)
+            for key, value in ((LABEL, "gold"), ("user.lock_sha256", lock_sha), ("user.created", stamp())):
+                incus("config", "set", name, f"{key}={value}")
+            incus("snapshot", "create", name, SNAP)
+        except BaseException:
+            delete(builder)
+            delete(name)
+            raise
+        with locked("admit.lock"):                                   # never under a run that is about to clone one
+            for old in instances("gold")[:-KEEP_GOLDS]:
+                delete(old["name"])
+        say(f"gold {name} built in {time.monotonic() - began:.0f} s")
+        return name
+
+
+def box_exec(box: str, *argv: str, env: dict[str, str] | None = None, cwd: str = "/work", **kw: Any):
+    """Run `argv` in the cubesat as its unprivileged user."""
+    base = {"HOME": "/home/runner", "PATH": f"{VENV}/bin:/usr/local/bin:/usr/bin:/bin", "TZ": ZONE,
+            "LANG": "C.UTF-8", **(env or {})}
+    flags = [x for k, v in base.items() for x in ("--env", f"{k}={v}")]
+    return incus("exec", box, "--user", "1000", "--group", "1000", "--cwd", cwd, *flags, "--", *argv, **kw)
+
+
+def pytest_in(box: str, targets: list[str], workers: int, out: str, log: Path, select: str | None = None) -> dict:
+    """One pytest run in the cubesat; its results as the suite's conftest writes them, or `{"broke": why}`."""
+    argv = ["python", "-m", "pytest", *targets, "-n", str(workers), "-p", "no:cacheprovider", "--no-header",
+            "--continue-on-collection-errors", *(["-k", select] if select else [])]
+    try:
+        cp = box_exec(box, *argv, env={"FAMILIAR_E2E_RESULTS": out}, cwd="/work/tree", timeout=RUN_CAP_S, check=False)
+    except subprocess.TimeoutExpired as e:
+        with open(log, "ab") as f:
+            f.write((e.stdout or b"") + (e.stderr or b""))
+        return {"broke": f"the suite was still running after {RUN_CAP_S} s"}
+    with open(log, "ab") as f:
+        f.write(cp.stdout + cp.stderr)
+    got = box_exec(box, "cat", out, check=False)
+    if got.returncode != 0:
+        tail = (cp.stdout + cp.stderr).decode(errors="replace").strip().splitlines()[-12:]
+        return {"broke": f"pytest exited {cp.returncode} and left no results: " + " | ".join(tail)}
+    try:
+        results = json.loads(got.stdout)
+    except ValueError:
+        return {"broke": "the suite's results file is not JSON"}
+    if not isinstance(results, dict) or results.get("version") != RESULTS_VERSION:
+        return {"broke": f"the suite writes results this runner cannot read (it reads version {RESULTS_VERSION}): "
+                         "update the runner with scripts/e2e-vela --install"}
+    # Rows are a verdict only when pytest finished the run: it exits 0 with nothing failed, 1 with a failure, 5 with
+    # nothing selected. Interrupted (2), an internal error (3) or rows that contradict the exit code are no verdict.
+    failed = sum(r.get("outcome") == "failed" for r in results.get("scenarios") or [])
+    if (cp.returncode == 1) != bool(failed) or cp.returncode not in (0, 1, 5):
+        return {"broke": f"pytest exited {cp.returncode} with {failed} failed of "
+                         f"{len(results.get('scenarios') or [])} rows: the run did not finish"}
+    return {**results, "exit": cp.returncode}
+
+
+def run_suite(meta: dict[str, Any], tar: bytes) -> dict[str, Any]:
+    """One run, cubesat to verdict. Returns its record (also appended to runs.jsonl)."""
+    began, at = time.monotonic(), now()
+    rid = f"{at:%Y%m%d-%H%M%S}-{os.urandom(2).hex()}"
+    rec: dict[str, Any] = {"id": rid, "at": stamp(at), "kind": meta.get("kind", "demand"), "who": meta.get("who"),
+                           "label": meta.get("label"), "sha": meta.get("sha"), "select": meta.get("select"),
+                           "result": "broke", "seconds": {}}
+    sweep()
+    gold = gold_name(meta["lock_sha"])
+    if not gold_ready(gold):
+        raise Stop(f"no gold for this uv.lock ({gold})", EXIT_NO_GOLD)
+    box, folder = f"{PREFIX}-run-{rid}", STATE / "runs" / rid
+    folder.mkdir(parents=True, exist_ok=True)
+    log, t = folder / "pytest.log", time.monotonic()
+    try:
+        with locked("admit.lock"):                                   # one caller at a time counts slots and takes one
+            if not gold_ready(gold):
+                raise Stop(f"the gold for this uv.lock ({gold}) was removed as the run began", EXIT_NO_GOLD)
+            admit()
+            incus("copy", f"{gold}/{SNAP}", box, "--ephemeral", "-c", f"{LABEL}=run",
+                  "-c", f"user.created={stamp()}", "-c", "user.project=familiar", "-c", f"limits.cpu={BOX_CPU}",
+                  "-c", f"limits.memory={BOX_MEM_GB}GiB", "-c", "limits.memory.swap=false",
+                  "-c", f"limits.cpu.priority={CPU_PRIORITY}", "-c", "limits.processes=8192",
+                  "-c", "boot.autostart=false")
+        incus("start", box)
+        rec["seconds"]["cubesat"] = round(time.monotonic() - t, 2)
+        t = time.monotonic()
+        box_exec(box, "sh", "-c", "mkdir tree && tar -xzf - -C tree", stdin=tar)
+        box_exec(box, "python", "-m", "compileall", "-q", "-j", "8", "familiar", "checks", "e2e", cwd="/work/tree",
+                 check=False)
+        rec["seconds"]["unpack"] = round(time.monotonic() - t, 2)
+        t = time.monotonic()
+        first = pytest_in(box, ["e2e"], int(meta.get("workers") or WORKERS), "/work/results.json", log,
+                          meta.get("select"))
+        rec["seconds"]["suite"] = round(time.monotonic() - t, 2)
+        if "broke" in first:
+            rec["error"] = first["broke"]
+        else:
+            rows = first["scenarios"]
+            failed = [r for r in rows if r["outcome"] == "failed"]
+            flaky: set[str] = set()
+            if failed and len(failed) <= RERUN_AT_MOST:              # once more: a flaky scenario, or a broken one
+                t = time.monotonic()
+                again = pytest_in(box, [r["id"] for r in failed], min(len(failed), WORKERS), "/work/again.json", log)
+                rec["seconds"]["again"] = round(time.monotonic() - t, 2)
+                rec["reran"] = "broke" not in again
+                flaky = {r["id"] for r in again.get("scenarios", []) if r["outcome"] == "passed"}
+            for r in rows:
+                if r["id"] in flaky:
+                    r["outcome"] = "flaky"
+            rec.update(scenarios=[{k: r.get(k) for k in ("id", "name", "outcome", "seconds", "message")}
+                                  for r in rows],
+                       workers=first["workers"], suite_s=first["wall_s"], scenario_s=first["scenario_s"])
+            counts = {k: sum(r["outcome"] == k for r in rows) for k in ("passed", "failed", "flaky", "skipped")}
+            rec["counts"] = counts
+            if not (counts["passed"] or counts["failed"] or counts["flaky"]):      # skipped alone proves nothing
+                rec["error"] = "no scenario ran" + (f": -k {meta['select']!r} selects none" if meta.get("select")
+                                                    else "")
+            else:
+                rec["result"] = "fail" if counts["failed"] else "pass"
+            (folder / "failures.txt").write_text("\n\n".join(
+                f"{r['name']}\n{r.get('detail') or r.get('message') or ''}" for r in rows
+                if r["outcome"] in ("failed", "flaky")))
+    except Stop as e:
+        rec.update(error=str(e), result="full" if e.code == EXIT_FULL else "broke")
+        raise
+    finally:
+        t = time.monotonic()
+        delete(box)
+        rec["seconds"]["delete"] = round(time.monotonic() - t, 2)
+        rec["seconds"]["total"] = round(time.monotonic() - began, 2)
+        rec["log"] = str(log)
+        record(rec)
+    return rec
+
+
+def record(rec: dict[str, Any]) -> None:
+    """One line per run in runs.jsonl; the oldest runs' folders are pruned."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with locked("runs.lock"):
+        with open(STATE / "runs.jsonl", "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        for old in sorted(p for p in (STATE / "runs").glob("*") if p.is_dir())[:-KEEP_RUNS]:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def screen(rec: dict[str, Any]) -> str:
+    """A run on one screen: each scenario with its time, then the totals."""
+    lines = [f"Familiar e2e on Vela · {rec.get('label') or rec.get('sha')} · {spoken(rec['at'])}"]
+    marks = {"passed": "pass", "failed": "FAIL", "flaky": "FLAKY", "skipped": "skip"}
+    for r in rec.get("scenarios") or []:
+        lines.append(f"  {marks.get(r['outcome'], r['outcome']):<5} {r['seconds']:6.2f} s  {r['name']}")
+        if r["outcome"] in ("failed", "flaky") or (r["outcome"] == "skipped" and r.get("message")):
+            lines.append(f"        {' '.join(str(r.get('message') or '').split())[:300]}")
+    s, c = rec["seconds"], rec.get("counts") or {}
+    if rec.get("error"):
+        lines.append(f"BROKE: {rec['error']}")
+    if c:
+        lines.append(f"{c['passed']} passed, {c['failed']} failed, {c['flaky']} flaky, {c['skipped']} skipped · "
+                     f"suite {rec['suite_s']:.1f} s on {rec['workers']} workers (scenarios sum "
+                     f"{rec['scenario_s']:.1f} s)")
+    parts = " + ".join(f"{k} {s[k]:.1f}" for k in ("cubesat", "unpack", "suite", "again", "delete") if k in s)
+    lines.append(f"on Vela {s.get('total', 0):.1f} s ({parts}) · log vela:{rec.get('log')}")
+    return "\n".join(lines)
+
+
+def exit_code(rec: dict[str, Any]) -> int:
+    return {"pass": 0, "fail": EXIT_FAILED}.get(rec["result"], EXIT_BROKE)
+
+
+# --- the timer ---------------------------------------------------------------------------------------------------
+
+def read_status(name: str = "status") -> dict[str, Any]:
+    with contextlib.suppress(OSError, ValueError):
+        return json.loads((STATE / f"{name}.json").read_text())
+    return {}
+
+
+def write_status(status: dict[str, Any], name: str = "status") -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    tmp = STATE / f"{name}.json.tmp"
+    tmp.write_text(json.dumps(status, ensure_ascii=False, indent=1) + "\n")
+    os.replace(tmp, STATE / f"{name}.json")
+
+
+def forge_env() -> dict[str, str]:
+    """git over ssh as the read-only deploy key, to the forge's pinned host key and no other."""
+    key, hosts = CONFIG / "forge_key", CONFIG / "known_hosts"
+    return {**os.environ, "GIT_SSH_COMMAND": f"ssh -i {shlex.quote(str(key))} -o IdentitiesOnly=yes -o BatchMode=yes "
+                                             f"-o ConnectTimeout=15 -o StrictHostKeyChecking=yes "
+                                             f"-o UserKnownHostsFile={shlex.quote(str(hosts))}"}
+
+
+def head_of(ref: str) -> str:
+    out = run(["git", "ls-remote", FORGE, f"refs/heads/{ref}"], env=forge_env(), timeout=60).stdout.decode().split()
+    if not out or not re.fullmatch(r"[0-9a-f]{40}", out[0]):
+        raise Stop(f"the forge named no commit for refs/heads/{ref}")
+    return out[0]
+
+
+def fetch(ref: str) -> tuple[str, tuple[bytes, bytes, bytes, str] | None]:
+    """The head of `ref`, fetched into a shallow bare clone: its sha, and its tree as (tar, `uv.lock`,
+    `pyproject.toml`, the commit's subject), or None when that commit has no e2e suite. Only the newest commit is kept
+    on Vela."""
+    repo = CACHE / "familiar.git"
+    if not repo.exists():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        run(["git", "init", "--quiet", "--bare", str(repo)])
+    run(["git", "fetch", "--quiet", "--depth", "1", "--no-tags", FORGE, f"+refs/heads/{ref}:refs/e2e/head"],
+        env=forge_env(), cwd=repo, timeout=180)
+    sha = run(["git", "rev-parse", "refs/e2e/head"], cwd=repo).stdout.decode().strip()
+    try:
+        if run(["git", "cat-file", "-e", f"{sha}:e2e/conftest.py"], cwd=repo, check=False).returncode != 0:
+            return sha, None
+        tar = run(["git", "archive", "--format=tar.gz", sha, "--", ".", *[f":(exclude){d}" for d in EXCLUDE]],
+                  cwd=repo).stdout
+        lock, pyproject = (run(["git", "show", f"{sha}:{n}"], cwd=repo).stdout for n in ("uv.lock", "pyproject.toml"))
+        subject = run(["git", "log", "-1", "--format=%s", sha], cwd=repo).stdout.decode().strip()
+        return sha, (tar, lock, pyproject, subject)
+    finally:
+        run(["git", "gc", "--quiet", "--prune=now"], cwd=repo, check=False)
+
+
+def mail(to: str, subject: str, body: str) -> bool:
+    """One message through NOTIFY's command; False when none is set or it fails (the message waits)."""
+    if not NOTIFY:
+        return False
+    try:
+        cp = run([*NOTIFY, "--to", to, "--subject", subject], stdin=body.encode(), timeout=60, check=False)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return cp.returncode == 0
+
+
+def deliver(status: dict[str, Any]) -> None:
+    """Send what is owed, oldest first; a message that cannot go waits for the next tick (the newest 5 are kept)."""
+    owed = list(status.get("outbox") or [])[-5:]
+    while owed and mail(owed[0]["to"], owed[0]["subject"], owed[0]["body"]):
+        owed.pop(0)
+    status["outbox"] = owed
+
+
+def owe(status: dict[str, Any], subject: str, body: str) -> None:
+    status.setdefault("outbox", []).append({"at": stamp(), "to": status["to"], "subject": subject, "body": body})
+
+
+def blocked(status: dict[str, Any], why: str, after: int = BLOCKED_TICKS) -> None:
+    """A tick that could not test the branch: recorded, and told once if it lasts `after` ticks in a row."""
+    b = status.get("blocked") or {"since": stamp(), "ticks": 0, "told": False}
+    b.update(reason=why, ticks=b["ticks"] + 1, at=stamp())
+    if b["ticks"] >= after and not b["told"]:
+        b["told"] = True
+        owe(status, "Familiar e2e on Vela cannot run",
+            f"Familiar's scheduled end-to-end run on Vela has not been able to test {status['ref']} since "
+            f"{spoken(b['since'])}: {why}. Nothing was tested. Status: scripts/e2e-vela --status. You will hear "
+            "once when it runs again.")
+    status["blocked"] = b
+
+
+def clear_blocked(status: dict[str, Any]) -> None:
+    b = status.pop("blocked", None)
+    if b and b.get("told"):
+        owe(status, "Familiar e2e on Vela runs again",
+            f"Familiar's scheduled end-to-end run on Vela works again (it was blocked since {spoken(b['since'])}: "
+            f"{b.get('reason')}).")
+
+
+def judge(status: dict[str, Any], rec: dict[str, Any], subject: str) -> None:
+    """The branch's verdict after a run, and the mail it owes: once when it turns red, once more only when scenarios
+    that were passing start to fail, once when it is green again, and once for a scenario that has needed its second
+    try FLAKY_RUNS runs in a row."""
+    ref, sha, was = status["ref"], rec["sha"], status.get("verdict")
+    ran = [r for r in rec["scenarios"] if r["outcome"] != "skipped"]
+    failing = sorted(r["name"] for r in ran if r["outcome"] == "failed")
+    flaky = sorted(r["name"] for r in ran if r["outcome"] == "flaky")
+    known = set(status.get("failing") or []) if was == "red" else set()
+    new = [n for n in failing if n not in known]
+    streak = {n: (status.get("flaky_runs") or {}).get(n, 0) + 1 for n in flaky}
+    status.update(tested=sha, failing=failing, flaky=flaky, flaky_runs=streak,
+                  last_run={k: rec.get(k) for k in ("id", "at", "sha", "result", "counts", "seconds", "log")})
+    where = f"{ref} {sha[:7]} (\"{subject}\"), run on Vela {spoken(rec['at'])}"
+    detail = f"Detail on Vela: {Path(rec['log']).parent}/ (failures.txt, pytest.log)."
+    if failing:
+        if was != "red":
+            status.update(verdict="red", since=rec["at"], since_sha=sha)
+        if new:
+            why = {r["name"]: " ".join(str(r.get("message") or "").split())[:240] for r in ran}
+            lines = [f"- {n}: {why.get(n, '')}" for n in new[:8]] + (
+                [f"- and {len(new) - 8} more"] if len(new) > 8 else [])
+            before = len(failing) - len(new)
+            head = (f"Familiar's end-to-end suite fails on {where}: {len(failing)} of {len(ran)} scenarios fail"
+                    + (", each one twice" if rec.get("reran") else ""))
+            head += f". {before} of them failed before this commit; new with it:" if before else ":"
+            owe(status, f"Familiar e2e: {len(failing)} failing on {ref} {sha[:7]}",
+                head + "\n" + "\n".join(lines) + f"\nAgain from a Mac: scripts/e2e-vela {sha[:7]}. {detail} You will "
+                "hear again only if other scenarios start failing, and once when it is green.")
+    else:
+        if was == "red":
+            owe(status, f"Familiar e2e: {ref} is green again at {sha[:7]}",
+                f"Familiar's end-to-end suite passes on {where}: {len(ran)} scenarios, none failing"
+                + (f" ({len(flaky)} passed only the second time)" if flaky else "")
+                + f". It had been red since {str(status.get('since_sha'))[:7]}, {spoken(status['since'])}.")
+        if was != "green":
+            status.update(verdict="green", since=rec["at"], since_sha=sha)
+    unsteady = sorted(n for n, runs in streak.items() if runs == FLAKY_RUNS)
+    if unsteady:
+        owe(status, f"Familiar e2e: {len(unsteady)} flaky {FLAKY_RUNS} runs in a row on {ref}",
+            f"Familiar's end-to-end suite on {where}: these failed their first try and passed their second for the "
+            f"{FLAKY_RUNS}rd run in a row, which is a race in the server or in the scenario:\n"
+            + "\n".join(f"- {n}" for n in unsteady) + f"\n{detail} You will not hear of them again while it lasts.")
+
+
+def tick(meta: dict[str, Any]) -> int:
+    """The timer's job: test the branch if it has moved since the commit last tested, record it, send what is owed.
+    `ref` (default main), `to` (default the Captain) and `state` (the status file's name) are for trying the job out
+    on another branch without a word to the Captain or a mark on main's status; `force` tests an unmoved commit.
+    Whatever goes wrong, the status is written and the mail that is owed is sent."""
+    name = meta.get("state") or "status"
+    with locked(f"{name}.lock"):
+        status = read_status(name)
+        status.update(ref=meta.get("ref") or "main", to=meta.get("to") or CAPTAIN)
+        try:
+            code = check(status, force=bool(meta.get("force")), kind="scheduled" if name == "status" else "trial")
+        except Stop as e:
+            code, why = e.code, str(e)
+            blocked(status, why, after=FULL_TICKS if code == EXIT_FULL else BLOCKED_TICKS)
+        except subprocess.TimeoutExpired as e:
+            code, why = EXIT_BROKE, f"`{' '.join(map(str, e.cmd[:3]))}` did not finish in {e.timeout:.0f} s"
+            blocked(status, why)
+        except Exception as e:                                       # a fault of this runner: said, never silent
+            code, why = EXIT_BROKE, f"the runner failed, {type(e).__name__}: {e}"
+            blocked(status, why)
+        else:
+            why = ""
+        if why:
+            status["note"] = f"{spoken()}: {why}"
+        status["runner"] = runner_version()
+        deliver(status)
+        write_status(status, name)
+        return code
+
+
+def check(status: dict[str, Any], force: bool, kind: str) -> int:
+    ref = status["ref"]
+    sweep()
+    if not (CONFIG / "forge_key").exists():
+        raise Stop(f"Vela has no key to read the forge ({CONFIG / 'forge_key'}): scripts/e2e-vela --install")
+    head = head_of(ref)
+    status.update(checked_at=stamp(), head=head)
+    if head == status.get("tested") and not force:
+        clear_blocked(status)
+        return 0
+    sha, tree = fetch(ref)                                           # the head as fetched, should it have moved again
+    status.update(head=sha)
+    if tree is None:
+        status.update(tested=sha, note=f"{spoken()}: {ref} at {sha[:7]} has no e2e suite; nothing to run")
+        clear_blocked(status)
+        return 0
+    tar, lock, pyproject, subject = tree
+    lock_sha = sha256(lock)
+    if not gold_ready(gold_name(lock_sha)):
+        build_gold(lock_sha, gold_payload(lock, pyproject), say=lambda _line: None)
+    rec = run_suite({"kind": kind, "who": "vela", "label": f"{ref} at {sha[:7]}", "sha": sha,
+                     "lock_sha": lock_sha}, tar)
+    if rec["result"] == "broke":                                     # no verdict: the commit stays untested, and the
+        raise Stop(f"the run of {sha[:7]} gave no verdict: {rec.get('error')}")    # next tick tries it again
+    status.pop("note", None)
+    judge(status, rec, subject)
+    clear_blocked(status)
+    return exit_code(rec)
+
+
+def runner_version() -> dict[str, Any]:
+    path = SHARE / "e2e-vela"
+    return {"sha256": sha256(path.read_bytes())[:12] if path.exists() else None,
+            "installed_at": stamp(dt.datetime.fromtimestamp(path.stat().st_mtime).astimezone())
+            if path.exists() else None}
+
+
+def systemctl(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return run(["systemctl", "--user", *args], check=check)
+
+
+def install(source: str, known_hosts: str) -> int:
+    for folder in (SHARE, STATE, CONFIG, UNITS):
+        folder.mkdir(parents=True, exist_ok=True)
+    CONFIG.chmod(0o700)
+    tmp = SHARE / "e2e-vela.tmp"
+    tmp.write_text(source)
+    tmp.chmod(0o755)
+    os.replace(tmp, SHARE / "e2e-vela")
+    if known_hosts.strip():
+        (CONFIG / "known_hosts").write_text(known_hosts.strip() + "\n")
+    key = CONFIG / "forge_key"
+    made = not key.exists()
+    if made:                                                # the private half is made here and never leaves Vela
+        run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", KEY_TITLE, "-f", str(key)])
+    key.chmod(0o600)
+    (UNITS / f"{PREFIX}.service").write_text(SERVICE)
+    (UNITS / f"{PREFIX}.timer").write_text(TIMER)
+    systemctl("daemon-reload")
+    systemctl("enable", "--now", f"{PREFIX}.timer")
+    print(f"installed {SHARE / 'e2e-vela'} ({runner_version()['sha256']}) and {PREFIX}.timer on Vela")
+    print(systemctl("list-timers", f"{PREFIX}.timer", "--no-pager").stdout.decode().strip())
+    reads = run(["git", "ls-remote", FORGE, "HEAD"], env=forge_env(), timeout=60, check=False).returncode == 0
+    print(f"forge key {key}: {'made now' if made else 'present'}; it {'reads' if reads else 'CANNOT READ'} the forge")
+    if not reads:
+        print(f"add this public half to the repo on the forge as a read-only deploy key named \"{KEY_TITLE}\" "
+              f"(docs/research/w14-e2e.md):\n{key.with_suffix('.pub').read_text().strip()}")
+    return 0
+
+
+def uninstall() -> int:
+    systemctl("disable", "--now", f"{PREFIX}.timer", check=False)
+    for path in (UNITS / f"{PREFIX}.service", UNITS / f"{PREFIX}.timer", SHARE / "e2e-vela", CONFIG / "forge_key",
+                 CONFIG / "forge_key.pub", CONFIG / "known_hosts"):
+        path.unlink(missing_ok=True)
+    systemctl("daemon-reload")
+    for role in ("run", "builder", "gold"):
+        for r in instances(role):
+            delete(r["name"])
+    print(f"removed {PREFIX}.timer, the runner, its forge key and this tool's instances from Vela; {STATE} is kept.\n"
+          f"Now delete the deploy key \"{KEY_TITLE}\" from the repo on the forge.")
+    return 0
+
+
+def show_status() -> int:
+    s = read_status()
+    timer = systemctl("is-active", f"{PREFIX}.timer", check=False).stdout.decode().strip() or "not installed"
+    print(f"timer: {timer} · runner on Vela {runner_version()['sha256']}, installed "
+          f"{spoken(runner_version()['installed_at']) if runner_version()['installed_at'] else 'never'} · mail to "
+          f"{s.get('to') or CAPTAIN}")
+    ref, head, tested = s.get("ref") or "main", s.get("head"), s.get("tested")
+    last = s.get("last_run") or {}
+    c = last.get("counts") or {}
+    counts = f"{c.get('passed', 0)} passed, {c.get('failed', 0)} failed, {c.get('flaky', 0)} flaky"
+    if head and head != tested:                                      # the verdict on record is an older commit's
+        print(f"{ref} at {head[:7]} has NO VERDICT: the suite has not run to a result on it (why: below)."
+              + (f" The last verdict was {s['verdict']}, for {str(tested)[:7]}, {spoken(last.get('at'))}: {counts}"
+                 if s.get("verdict") else ""))
+    elif s.get("verdict"):
+        print(f"{ref} is {s['verdict'].upper()} since {spoken(s['since'])} ({str(s.get('since_sha'))[:7]}). Last "
+              f"tested {str(tested)[:7]}, {spoken(last.get('at'))}: {counts} in "
+              f"{(last.get('seconds') or {}).get('total')} s")
+        for name in s.get("failing") or []:
+            print(f"  FAIL  {name}")
+        for name in s.get("flaky") or []:
+            print(f"  FLAKY {name}")
+    else:
+        print(f"{ref} has not been tested by the timer yet")
+    if s.get("checked_at"):
+        print(f"last check {spoken(s['checked_at'])}: {ref} at {str(s.get('head'))[:7]}")
+    if s.get("note"):
+        print(f"note, {s['note']}")
+    if s.get("blocked"):
+        print(f"BLOCKED since {spoken(s['blocked']['since'])} ({s['blocked']['ticks']} ticks): "
+              f"{s['blocked']['reason']}")
+    if s.get("outbox"):
+        print(f"{len(s['outbox'])} message(s) not yet sent")
+    runs = (STATE / "runs.jsonl").read_text().splitlines()[-12:] if (STATE / "runs.jsonl").exists() else []
+    for line in runs:
+        r = json.loads(line)
+        c = r.get("counts") or {}
+        print(f"  {spoken(r['at'])}  {r['kind']:<9} {r['result']:<5} {c.get('passed', 0):>3} passed "
+              f"{c.get('failed', 0):>2} failed {c.get('flaky', 0):>2} flaky {r['seconds'].get('total', 0):6.1f} s  "
+              f"{r.get('label')}" + (f" -k {r['select']}" if r.get("select") else ""))
+    return 0
+
+
+def vela_main(meta: dict[str, Any], source: str) -> int:
+    os.environ["TZ"] = ZONE                                        # every time recorded or mailed is Pacific
+    time.tzset()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))        # a cut-short run still deletes its cubesat
+    signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
+    verb = meta.get("verb")
+    try:
+        if verb == "run":
+            rec = run_suite(meta, sys.stdin.buffer.read())
+            print(screen(rec), flush=True)
+            return exit_code(rec)
+        if verb == "gold":
+            payload = sys.stdin.buffer.read()
+            build_gold(meta["lock_sha"], payload)
+            return 0
+        if verb == "tick":
+            return tick(meta)
+        if verb == "status":
+            return show_status()
+        if verb == "install":
+            return install(source, meta.get("known_hosts") or "")
+        if verb == "uninstall":
+            return uninstall()
+        raise Stop(f"unknown verb {verb!r}")
+    except Stop as e:
+        print(f"e2e-vela: {e}", file=sys.stderr, flush=True)
+        return e.code
+    except subprocess.TimeoutExpired as e:
+        print(f"e2e-vela: `{' '.join(map(str, e.cmd[:4]))}` did not finish in {e.timeout:.0f} s", file=sys.stderr)
+        return EXIT_BROKE
+    except Exception as e:                                           # a fault of this runner is never a test failure
+        print(f"e2e-vela: the runner failed, {type(e).__name__}: {e}", file=sys.stderr)
+        return EXIT_BROKE
+
+
+def main() -> int:
+    if sys.argv[1:2] == ["--on-vela"]:
+        arg = sys.argv[2] if len(sys.argv) > 2 else ""
+        meta = json.loads(arg) if arg.startswith("{") else {"verb": arg}
+        source = globals().get("SOURCE") or Path(__file__).read_text()
+        return vela_main(meta, source)
+    try:
+        return mac_main(sys.argv[1:])
+    except Stop as e:
+        print(f"e2e-vela: {e}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Familiar</title>
+<style>
+  :root {
+    --bg: #0b0d0c; --panel: #121513; --line: #232a26; --fg: #e8efe9; --dim: #8a968d;
+    --accent: #7dffb2; --warn: #ffb454; --bad: #ff6b6b;
+    --k-comment: #7dffb2; --k-question: #6cc7ff; --k-fact: #ffd166; --k-remember: #d6a2ff;
+    --mono: "Datasheet Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); }
+  body { font: 15px/1.45 var(--mono); font-variant-numeric: tabular-nums; display: grid;
+         grid-template-rows: auto 1fr auto; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { border-bottom: 1px solid var(--line); padding: 8px 12px; display: grid; gap: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; overflow: hidden; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; flex: 1; }
+  .chip { border: 1px solid var(--line); background: var(--panel); padding: 4px 8px; min-height: 44px; }
+  .chip small { display: block; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+  .chip b { display: block; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #conn.up b { color: var(--accent); } #conn.down b { color: var(--bad); }
+  #ai b.out { color: var(--bad); }
+  button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--dim);
+           padding: 0 14px; min-height: 48px; cursor: pointer; }
+  button:active { background: var(--line); }
+  #aiBtn { min-width: 15em; font-weight: 700; letter-spacing: .06em; }
+  #aiBtn.out { background: var(--bad); color: #140606; border-color: var(--bad); }
+  #banner { display: none; background: var(--bad); color: #140606; padding: 6px 12px; font-weight: 600; }
+  #banner.on { display: block; }
+  main { display: grid; grid-template-columns: 3fr 2fr; min-height: 0; }
+  section { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  section:last-child { border-right: 0; }
+  h2 { margin: 0; padding: 6px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase;
+       letter-spacing: .1em; color: var(--dim); border-bottom: 1px solid var(--line); }
+  .scroll { overflow-y: auto; flex: 1; padding: 8px 12px; overscroll-behavior: contain; }
+  .line { display: grid; grid-template-columns: 8ch 1fr; gap: 8px; padding: 3px 0; }
+  .line .t { color: var(--dim); } .line.partial .x { color: var(--dim); }
+  .line .who { font-weight: 700; margin-right: 1ch; } .line .who:empty { display: none; }
+  .card { border: 1px solid var(--line); border-left: 4px solid var(--c, var(--accent)); background: var(--panel);
+          padding: 8px 10px; margin: 0 0 8px; }
+  .card .k { color: var(--c); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; display: flex;
+             justify-content: space-between; } .card .k span:last-child { color: var(--dim); }
+  .card .x { font-size: 17px; margin-top: 4px; }
+  .card.comment { --c: var(--k-comment); } .card.question { --c: var(--k-question); }
+  .card.fact { --c: var(--k-fact); } .card.remember { --c: var(--k-remember); }
+  .ev { color: var(--dim); font-size: 12px; padding: 2px 0; } .ev b { color: var(--warn); font-weight: 600; }
+  .empty { color: var(--dim); }
+  footer { border-top: 1px solid var(--line); padding: 8px 12px; display: flex; gap: 8px; }
+  #say { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--fg); background: var(--panel);
+         border: 1px solid var(--line); padding: 0 10px; min-height: 48px; }
+  #say:focus { outline: 1px solid var(--accent); }
+  @media (max-width: 720px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    section { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <div class="chips">
+      <div class="chip" id="conn"><small>link</small><b>connecting</b></div>
+      <div class="chip"><small>realm</small><b id="realm">-</b></div>
+      <div class="chip"><small>agent</small><b id="agent">-</b></div>
+      <div class="chip"><small>canon</small><b id="canon">-</b></div>
+      <div class="chip"><small>mic</small><b id="input">-</b></div>
+      <div class="chip"><small>spend</small><b id="spend">$0.0000</b></div>
+      <div class="chip" id="ai"><small>listening</small><b id="aiState">-</b></div>
+    </div>
+    <button id="aiBtn" type="button">OFF THE RECORD</button>
+  </div>
+</header>
+<div id="banner" role="alert"></div>
+<main>
+  <section><h2>Transcript</h2><div class="scroll" id="tx"><div class="empty">waiting for speech</div></div></section>
+  <section>
+    <h2>Cards</h2><div class="scroll" id="cards"><div class="empty">no cards: silence is the default</div></div>
+    <h2>Events</h2><div class="scroll" id="events" style="flex:.5"></div>
+  </section>
+</main>
+<footer>
+  <input id="say" type="text" enterkeyhint="send" autocomplete="off" autocapitalize="sentences"
+         placeholder="type to the agent">
+  <button id="sayBtn" type="button">SEND</button>
+</footer>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const sessionRef = params.get("session") || "latest";
+const proto = location.protocol === "https:" ? "wss:" : "ws:";
+const wsUrl = `${proto}//${location.host}/ws`;
+const seen = new Map();          // id -> element, for dedupe and in-place updates
+let ws = null, aiOut = false, retry = 0, sessionId = null, startedAt = null, pendingSay = null;
+
+const clock = (iso) => (iso && iso.length >= 19 ? iso.slice(11, 19) : "--:--:--");
+const mmss = (s) => { s = Math.max(0, Math.floor(Number(s) || 0)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+function sendJson(obj) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; }
+
+// Report a message as drawn: at the next frame, or at once when the view is hidden. A hidden WKWebView never
+// runs requestAnimationFrame (and may freeze timers), so a frame-only report would never be sent.
+function rendered(id) {
+  let sent = false;
+  const send = () => { if (!sent) { sent = true; sendJson({ type: "rendered", id }); } };
+  if (document.visibilityState !== "visible") { send(); return; }
+  requestAnimationFrame(send);
+  setTimeout(send, 250);
+}
+
+function clearEmpty(box) { const e = box.querySelector(".empty"); if (e) e.remove(); }
+function pinned(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 40; }
+
+function addTo(box, node, newestFirst) {
+  clearEmpty(box);
+  const stick = pinned(box);
+  if (newestFirst) box.prepend(node); else box.append(node);
+  if (stick && !newestFirst) box.scrollTop = box.scrollHeight;
+  if (newestFirst) box.scrollTop = 0;
+}
+
+// (w13) Who said each line: a line's voice (`speaker`) and the name it shows under, kept up to date by `speakers`
+// events (two voices found to be one, a voice that gave its name).
+const voiceOf = new Map(), nameOf = new Map();
+function showVoice(id) {
+  const row = seen.get(id), voice = voiceOf.get(id);
+  if (row && row.who) row.who.textContent = voice ? (nameOf.get(voice) || voice) : "";
+}
+function onSpeakers(m) {
+  for (const [id, voice] of Object.entries(m.lines || {})) voiceOf.set(id, voice);
+  for (const [voice, name] of Object.entries(m.names || {})) nameOf.set(voice, name);
+  for (const id of voiceOf.keys()) showVoice(id);
+}
+
+function onTranscript(m) {
+  let row = seen.get(m.id);
+  const isNew = !row;
+  if (isNew) {
+    row = el("div", "line");
+    const x = el("span", "x");
+    row.who = el("span", "who"); row.words = el("span");
+    x.append(row.who, row.words);
+    row.append(el("span", "t"), x);
+    seen.set(m.id, row);
+    if (m.speaker) {
+      voiceOf.set(m.id, m.speaker);
+      const name = m.speaker_name || m.speaker;
+      if (nameOf.get(m.speaker) !== name) { nameOf.set(m.speaker, name); for (const id of voiceOf.keys()) showVoice(id); }
+    }
+  }
+  row.firstChild.textContent = clock(m.emitted_at);
+  row.words.textContent = m.text;
+  showVoice(m.id);
+  row.title = `audio ${mmss(m.audio_start)} to ${mmss(m.audio_end)}`;
+  row.classList.toggle("partial", m.final === false);
+  if (isNew) addTo($("tx"), row, false);
+  rendered(m.id);
+}
+
+function onCard(m) {
+  if (seen.has(m.id)) return;
+  const c = el("div", "card " + (["comment", "question", "fact", "remember"].includes(m.kind) ? m.kind : "comment"));
+  const k = el("div", "k"); k.append(el("span", null, m.kind), el("span", null, clock(m.emitted_at)));
+  c.append(k, el("div", "x", m.text));
+  seen.set(m.id, c);
+  // (w13, w16) a card that `replaces` another takes its place: the writer's after a quick one, never both
+  const old = m.replaces ? seen.get(m.replaces) : null;
+  if (old && old.parentNode) old.replaceWith(c); else addTo($("cards"), c, true);
+  rendered(m.id);
+}
+
+// A `started` event with a new time opens a new session: ids repeat across sessions, so drop everything first.
+function resetSession(at) {
+  startedAt = at;
+  seen.clear(); voiceOf.clear(); nameOf.clear();
+  $("tx").textContent = ""; $("cards").textContent = ""; $("events").textContent = "";
+  $("tx").append(el("div", "empty", "waiting for speech"));
+  $("cards").append(el("div", "empty", "no cards: silence is the default"));
+  for (const id of ["realm", "agent", "canon", "input"]) $(id).textContent = "-";
+  $("spend").textContent = "$0.0000";
+  setAi(false);
+  $("banner").classList.remove("on");
+}
+
+function onEvent(m) {
+  if (m.kind === "started" && m.at !== startedAt) resetSession(m.at);
+  if (seen.has(m.id)) return;
+  if (m.kind === "say" && pendingSay !== null && m.text === pendingSay) {
+    // The server accepted the draft: only now is it safe to clear the box (if the user has not edited it since).
+    if ($("say").value.trim() === pendingSay) $("say").value = "";
+    pendingSay = null;
+  }
+  const row = el("div", "ev");
+  const detail = Object.entries(m).filter(([k]) => !["type", "id", "kind", "at"].includes(k))
+    .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join(" ");
+  const b = el("b", null, m.kind);
+  row.append(document.createTextNode(clock(m.at || m.emitted_at) + " "), b, document.createTextNode(detail ? " " + detail : ""));
+  seen.set(m.id, row);
+  addTo($("events"), row, true);
+  if (m.kind === "ai_out") setAi(true); else if (m.kind === "ai_in") setAi(false);
+  if (m.kind === "speakers") onSpeakers(m);
+}
+
+function setAi(out) {
+  aiOut = !!out;
+  $("aiBtn").textContent = aiOut ? "BACK ON THE RECORD" : "OFF THE RECORD";
+  $("aiBtn").classList.toggle("out", aiOut);
+  $("aiState").textContent = aiOut ? "off the record" : "on";
+  $("aiState").className = aiOut ? "out" : "";
+}
+
+function onStatus(m) {
+  if (m.realm != null) $("realm").textContent = m.realm;
+  if (m.agent != null) $("agent").textContent = m.agent;
+  if (m.canon != null) $("canon").textContent = m.canon;
+  if (m.input != null) $("input").textContent = m.input;
+  if (m.spend_usd != null) $("spend").textContent = "$" + Number(m.spend_usd).toFixed(4);
+  if (m.ai_out != null) setAi(m.ai_out);
+}
+
+function onError(m) {
+  const b = $("banner");
+  b.textContent = `${m.code || "error"}: ${m.message || ""}`;
+  b.classList.add("on");
+  pendingSay = null;   // a rejected draft stays in the box
+}
+
+function setConn(up, label) {
+  const c = $("conn"); c.className = "chip " + (up ? "up" : "down"); c.querySelector("b").textContent = label;
+}
+
+function connect() {
+  ws = new WebSocket(wsUrl);
+  ws.onopen = () => {
+    retry = 0; setConn(true, "live"); $("banner").classList.remove("on");
+    sendJson({ type: "watch", session_id: sessionRef });
+  };
+  ws.onmessage = (ev) => {
+    if (typeof ev.data !== "string") return;
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    switch (m.type) {
+      case "transcript": onTranscript(m); break;
+      case "card": onCard(m); break;
+      case "event": onEvent(m); break;
+      case "status": onStatus(m); break;
+      case "error": onError(m); break;
+      case "started": case "resumed": sessionId = m.session_id; break;
+    }
+  };
+  ws.onclose = () => {
+    setConn(false, "retrying");
+    retry = Math.min(retry + 1, 6);
+    setTimeout(connect, 300 * retry);
+  };
+  ws.onerror = () => { try { ws.close(); } catch {} };
+}
+
+$("aiBtn").addEventListener("click", () => sendJson({ type: aiOut ? "ai_in" : "ai_out" }));
+function say() {
+  const box = $("say"), text = box.value.trim();
+  if (!text) return;
+  if (sendJson({ type: "say", text })) pendingSay = text;
+}
+$("sayBtn").addEventListener("click", say);
+$("say").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); say(); } });
+
+setAi(false);
+connect();
+</script>
+</body>
+</html>

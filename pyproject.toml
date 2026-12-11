@@ -1,0 +1,44 @@
+[project]
+name = "familiar"
+version = "0.1.0"
+description = "An agent's presence in the room: live transcript, a silent listener, cards on the phone."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "aiohttp>=3.10",
+    "anthropic>=2.3,<3",
+    "mlx-whisper>=0.4.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[project.scripts]
+familiar = "familiar.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-xdist>=3.8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["familiar", "hearth"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = [".", "checks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"checks/*" = ["E402"]
+"hearth/*" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The tree under test is the one imported, whatever an environment's editable install points at (a shared venv on
+# Atlas is synced by many trees; W13 Jev, Dec 3, 2:01 AM).
+pythonpath = ["."]
+# -n 4: the suite's tests sleep more than they compute, so four workers run it several times faster than one
+# (Dec 3). A suite that names its own -n (e2e on Vela) wins, last flag first.
+addopts = "-q -p no:cacheprovider -n 4"

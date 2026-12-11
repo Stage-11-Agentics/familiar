@@ -1,0 +1,46 @@
+#!/bin/sh
+# The engine's end-to-end test with no Gradle on Atlas and nothing heavy on Hyperion: the fake server
+# (tools/fake_server.py) on Atlas with the tailnet TLS name on a free port, the JVM test (EndToEndTest) in the Vela
+# build box through tools/vela-build, then the server stopped by its PID. Run from any folder on Hyperion.
+# FAMILIAR_E2E_ATLAS_DIR: the folder on Atlas it copies the tree to (default swarm/familiar-w17/pixel/e2e-remote).
+# (w17) FAMILIAR_E2E_SERVER_REF: run the server of that commit or branch (e.g. origin/w16/cellular) with this tree's
+# android/ over it. FAMILIAR_E2E_CODEC=opus: the engine asks for Opus and the test requires the server to answer it.
+# (w15) FAMILIAR_E2E_NO_AIS=1: the server scripts a speaker's request for no AIs every round and the test is
+# RulesEndToEndTest (it needs a server with W15 Rules: main since 49b8af66, Dec 3).
+set -eu
+here=$(cd "$(dirname "$0")/../.." && pwd)
+remote=${FAMILIAR_E2E_ATLAS_DIR:-swarm/familiar-w17/pixel/e2e-remote}
+name=atlas.example.ts.net
+if [ "${FAMILIAR_E2E_NO_AIS:-}" = 1 ]; then
+    script_args="--no-ais-every 1"; test_class=RulesEndToEndTest; extra=-PfamiliarE2eNoAis=1
+else
+    script_args=""; test_class=EndToEndTest; extra=""
+fi
+
+src=$here
+stage=
+if [ -n "${FAMILIAR_E2E_SERVER_REF:-}" ]; then
+  stage=$(mktemp -d)
+  git -C "$here" archive "$FAMILIAR_E2E_SERVER_REF" | tar -x -C "$stage"
+  rsync -a --delete --exclude 'build-out' --exclude 'build' --exclude '.gradle' "$here/android/" "$stage/android/"
+  src=$stage
+  echo "server from $FAMILIAR_E2E_SERVER_REF ($(git -C "$here" rev-parse --short "$FAMILIAR_E2E_SERVER_REF")), android/ from this tree"
+fi
+rsync -a --delete --exclude .git --exclude .venv --exclude 'android/build-out' --exclude 'android/**/build' \
+    --exclude 'android/.gradle' "$src/" "atlas:$remote/"
+[ -n "$stage" ] && /bin/rm -rf "$stage"
+# The server binds Atlas's tailnet address alone (read there at run time), never every address: the Vela box reaches
+# it by the tailnet name, and nothing else should.
+ready=$(ssh -o BatchMode=yes atlas "cd $remote && ~/.local/bin/uv sync --frozen -q && /bin/rm -f .e2e-ready &&
+  ts=\$({ tailscale ip -4 2>/dev/null || /Applications/Tailscale.app/Contents/MacOS/Tailscale ip -4; } | head -n 1) &&
+  test -n \"\$ts\" &&
+  (nohup nice -n 10 .venv/bin/python android/tools/fake_server.py --host \$ts --port 0 \
+     --tls-cert ~/familiar-fixtures/tls/$name.crt --tls-key ~/familiar-fixtures/tls/$name.key --name $name \
+     --ready-file .e2e-ready $script_args >.e2e-server.log 2>&1 & echo \$! >.e2e-server.pid) &&
+  for i in \$(seq 1 90); do [ -s .e2e-ready ] && break; sleep 1; done; cat .e2e-ready")
+trap 'ssh -o BatchMode=yes atlas "kill \$(cat $remote/.e2e-server.pid) 2>/dev/null || true"' EXIT INT TERM
+ws=$(printf '%s' "$ready" | python3 -c 'import json, sys; print(json.load(sys.stdin)["ws"])')
+echo "fake server $ws on Atlas"
+FAMILIAR_ANDROID_DIR=${FAMILIAR_ANDROID_DIR:-/build/e2e} "$here/android/tools/vela-build" \
+    :protocol:test --tests "ai.stage11.familiar.protocol.$test_class" --rerun "-PfamiliarE2eWs=$ws" $extra \
+    ${FAMILIAR_E2E_CODEC:+"-PfamiliarE2eCodec=$FAMILIAR_E2E_CODEC"}

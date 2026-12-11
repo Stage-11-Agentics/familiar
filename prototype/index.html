@@ -1,0 +1,1312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Familiar prototype</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%23000000'/%3E%3Cg fill='%23e8e8e8' transform='translate(34.96 387.08) scale(0.35913 -0.35913)'%3E%3Cpath transform='translate(0)' d='M89 0V90H284V641L88 495V607L254 730H383V90H543V0Z'/%3E%3Cpath transform='translate(600)' d='M89 0V90H284V641L88 495V607L254 730H383V90H543V0Z'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* Datasheet Mono tokens. Dark is the phone's default; guest mode turns the sheet to paper. */
+:root {
+  --sans: -apple-system, "SF Pro Text", system-ui, "Inter", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --accent: #FF4F1F; --on-accent: #111214;
+  --page: #08090A; --page-edge: #2C2E33; --page-text: rgba(255,255,255,.80); --page-dim: rgba(255,255,255,.46);
+}
+.phone {
+  --surface: #111214; --field: #0C0D0F; --chip: #1A1B1F; --edge: #2C2E33; --rule-soft: #1F2024;
+  --ink: #FFFFFF; --text: rgba(255,255,255,.92); --text2: rgba(255,255,255,.58); --dim: rgba(255,255,255,.40);
+  --inv-bg: #FFFFFF; --inv-fg: #111214; --halo: #111214; --rec: rgba(255,255,255,.52); --hatch: rgba(255,255,255,.30);
+}
+.phone[data-theme="light"] {
+  --surface: #FFFFFF; --field: #F7F7F8; --chip: #F2F2F4; --edge: #111214; --rule-soft: #D3D4D8;
+  --ink: #111214; --text: #111214; --text2: #111214; --dim: rgba(17,18,20,.50);
+  --inv-bg: #111214; --inv-fg: #FFFFFF; --halo: #FFFFFF; --rec: rgba(17,18,20,.55); --hatch: rgba(17,18,20,.35);
+}
+* { box-sizing: border-box; border-radius: 0; }
+html, body { margin: 0; height: 100%; background: var(--page); color: var(--page-text); }
+body { font-family: var(--sans); font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.mono, small, .lbl, .ro { font-family: var(--mono); }
+
+/* ---------- page: prototype bar + phone + notes ---------- */
+.app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+.proto { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 0 8px; padding-top: env(safe-area-inset-top);
+  min-height: calc(44px + env(safe-area-inset-top)); border-bottom: 1px dashed var(--page-edge); background: #0C0D0F;
+  font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--page-text); }
+.proto .pl { color: var(--page-dim); margin-right: 4px; }
+.proto .dirs { display: flex; border: 1px solid var(--page-edge); }
+.proto .dirs button { height: 30px; padding: 0 9px; border-right: 1px solid var(--page-edge); color: var(--page-dim); white-space: nowrap; }
+.proto .dirs button:last-child { border-right: 0; }
+.proto .dirs button.on { background: #FFFFFF; color: #111214; }
+.proto .pb { height: 30px; min-width: 34px; border: 1px solid var(--page-edge); padding: 0 6px; color: var(--page-text); }
+.proto .pt { margin-left: auto; color: var(--page-dim); width: 15ch; white-space: nowrap; text-align: right; }
+.proto .short { display: none; }
+@media (max-width: 460px) { .proto .pl, .proto .pt { display: none; } .proto .long { display: none; } .proto .short { display: inline; }
+  .proto .menu { margin-left: auto; } }
+
+.stagewrap { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; gap: 40px; }
+.phone { position: relative; overflow: hidden; background: var(--surface); color: var(--text); width: 100%; height: 100%; }
+@media (min-width: 600px) {
+  .stagewrap { padding: 20px; }
+  .phone { width: 402px; flex: 0 0 402px; height: min(874px, calc(100dvh - 88px)); outline: 1px solid var(--page-edge); }
+}
+.notes { display: none; width: 340px; max-height: calc(100dvh - 88px); overflow-y: auto; padding-bottom: 24px; font-size: 13px; line-height: 18px; color: var(--page-text); }
+@media (min-width: 1000px) { .notes { display: block; } }
+.notes h3 { font: 500 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--page-dim);
+  margin: 22px 0 8px; display: flex; gap: 8px; align-items: center; }
+.notes h3::after { content: ""; flex: 1; border-top: 1px solid var(--page-edge); }
+.notes h2 { font-size: 22px; line-height: 28px; font-weight: 600; margin: 4px 0 6px; color: #fff; }
+.notes p { margin: 0 0 8px; }
+.notes ol { margin: 0; padding-left: 18px; } .notes li { margin-bottom: 6px; }
+.notes kbd { font: 11px var(--mono); border: 1px solid var(--page-edge); padding: 0 4px; }
+
+/* ---------- phone primitives ---------- */
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+.lbl, small { font-size: 10.5px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--text2); }
+.ro { font-weight: 600; font-size: 14px; line-height: 18px; white-space: nowrap; }
+.sq { display: inline-block; width: 9px; height: 9px; border: 1px solid var(--ink); vertical-align: 0; margin-right: 6px; flex: 0 0 auto; }
+.sq.on { background: var(--ink); } .sq.live { background: var(--accent); border-color: var(--accent); }
+.plac { font: 500 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); }
+.zone { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; font: 500 10.5px/14px var(--mono);
+  letter-spacing: .06em; text-transform: uppercase; color: var(--text2); }
+.zone b { width: 16px; height: 16px; border: 1px solid var(--ink); display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text); font-weight: 600; font-size: 10px; }
+.zone::after { content: ""; flex: 1; border-top: 1px solid var(--edge); }
+
+/* brackets: four L marks outside the corners, under the pointer, on clickable things only */
+.bk { position: relative; }
+.bk::before { content: ""; position: absolute; inset: -5px; pointer-events: none; opacity: 0; transition: opacity 60ms linear;
+  --b: var(--ink);
+  background:
+    linear-gradient(var(--b), var(--b)) top left / 8px 1.5px, linear-gradient(var(--b), var(--b)) top left / 1.5px 8px,
+    linear-gradient(var(--b), var(--b)) top right / 8px 1.5px, linear-gradient(var(--b), var(--b)) top right / 1.5px 8px,
+    linear-gradient(var(--b), var(--b)) bottom left / 8px 1.5px, linear-gradient(var(--b), var(--b)) bottom left / 1.5px 8px,
+    linear-gradient(var(--b), var(--b)) bottom right / 8px 1.5px, linear-gradient(var(--b), var(--b)) bottom right / 1.5px 8px;
+  background-repeat: no-repeat; z-index: 2; }
+.bk.primary::before { opacity: .62; }
+@media (hover: hover) { .bk:hover::before { opacity: .78; } }
+.bk::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--ink); opacity: 0; transform-origin: left; transform: scaleX(0); }
+.bk.wash::after { animation: wash 340ms ease-out; }
+@keyframes wash { 0% { opacity: .14; transform: scaleX(0); } 35% { opacity: .14; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1); } }
+.bk:active > * { opacity: .55; }
+button:disabled { cursor: default; }
+button:disabled::before { display: none; }
+
+.btn { height: 44px; padding: 0 14px; border: 1px solid var(--edge); background: var(--chip); color: var(--text);
+  font: 600 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.btn.inv { background: var(--inv-bg); color: var(--inv-fg); border-color: var(--inv-bg); }
+.btn:disabled { color: var(--dim); background: transparent; }
+
+/* status rail: six fixed cells */
+.rail { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--edge); }
+.cell { height: 40px; padding: 5px 10px 0; border-right: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft);
+  text-align: left; display: block; overflow: hidden; position: relative; }
+.cell:nth-child(3n) { border-right: 0; } .cell:nth-child(n+4) { border-bottom: 0; }
+.cell small { display: block; font-size: 9.5px; line-height: 12px; }
+.cell b { display: flex; align-items: center; font: 600 13px/19px var(--mono); white-space: nowrap; overflow: hidden; color: var(--text); }
+.cell .meter { position: absolute; right: 8px; top: 7px; }
+button.cell::before { inset: 2px; }
+.meter { display: inline-flex; gap: 2px; }
+.meter i { width: 4px; height: 8px; border: 1px solid var(--edge); }
+.meter i.on { background: var(--ink); border-color: var(--ink); } .meter i.hot { background: var(--accent); border-color: var(--accent); }
+.link-down { color: var(--accent) !important; }
+
+/* timeline */
+.tl { flex: 0 0 auto; padding: 8px 12px 6px; border-bottom: 1px solid var(--edge); }
+.tl-track { position: relative; height: 14px; border-bottom: 1px solid var(--edge); }
+.tl-track .s { position: absolute; top: 3px; height: 10px; }
+.tl-track .rec { background: var(--rec); }
+.tl-track .wait { border: 1px dotted var(--dim); top: 4px; height: 8px; }
+.tl-track .held { background: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 4px); outline: 1px solid var(--rec); }
+.tl-track .gap { background: var(--surface); border: 1px solid var(--ink); }
+.tl-track .gap.now { border-color: var(--accent); }
+.tl-track .tk { position: absolute; top: -3px; width: 2px; height: 6px; background: var(--ink); }
+.tl-track .tk.unread { background: var(--accent); }
+.tl-track .hd { position: absolute; top: 0; width: 2px; height: 14px; background: var(--accent); }
+.tl-axis { display: flex; justify-content: space-between; font: 500 10px/14px var(--mono); color: var(--text2); margin-top: 3px; }
+.tl-notes { font: 500 10.5px/14px var(--mono); letter-spacing: .03em; color: var(--text2); height: 28px; overflow: hidden; }
+.tl-notes div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-notes .out { color: var(--accent); }
+.tl.compact { border-bottom: 0; padding: 6px 12px 2px; }
+.tl.compact .tl-notes { height: 14px; }
+
+/* controls: AI out, type, keys */
+.ctl { flex: 0 0 auto; border-top: 1px solid var(--edge); padding: 10px 12px 10px; display: grid; gap: 8px; background: var(--surface); }
+.ai { width: 100%; height: 60px; border: 1px solid var(--ink); background: var(--surface); color: var(--text); display: grid;
+  grid-template-columns: 1fr auto; align-items: center; padding: 0 16px; text-align: left; }
+.ai .m { font: 700 20px/1 var(--mono); letter-spacing: .08em; }
+.ai .x { font: 500 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); text-align: right; width: 26ch; white-space: nowrap; }
+.ai.out { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ai.out .x { color: var(--on-accent); }
+.say { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.say input { height: 44px; min-width: 0; border: 1px solid var(--edge); background: var(--field); color: var(--text); padding: 0 10px; font-size: 16px; outline: 0; }
+.say input:focus { border-color: var(--ink); }
+.say input:disabled { color: var(--dim); }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.keys .btn { width: 100%; padding: 0 6px; height: 38px; }
+.keys .btn.armed { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+/* cards */
+.card { border: 1px solid var(--edge); background: var(--surface); padding: 10px 12px 12px; }
+.card.unread { border-color: var(--accent); }
+.card .ch { display: flex; justify-content: space-between; font: 500 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); }
+.card .ch .k { color: var(--text); font-weight: 600; }
+.card .cx { font-size: 17px; line-height: 23px; margin-top: 6px; color: var(--text); }
+.card .src { font: 500 10.5px/14px var(--mono); color: var(--text2); margin-top: 8px; letter-spacing: .02em; }
+.card .src q { font-family: var(--sans); font-size: 12.5px; letter-spacing: 0; quotes: "“" "”"; }
+
+/* transcript rows (shared by 1's drawer and 2's feed) */
+.list { padding: 8px 12px 16px; }
+.r-line { display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 5px 0; font-size: 16px; line-height: 22px; }
+.r-line .t, .r-ev .t { font: 500 11px/22px var(--mono); color: var(--text2); }
+.r-line .x { color: var(--text); }
+.r-ev { display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 3px 0; font: 500 11px/16px var(--mono);
+  letter-spacing: .04em; text-transform: uppercase; color: var(--text2); }
+.r-ev .t { line-height: 16px; }
+.r-ev .w b { color: var(--text); font-weight: 600; }
+.r-ev.say .w { text-transform: none; font-family: var(--sans); font-size: 14px; letter-spacing: 0; color: var(--text); }
+.r-gap { margin: 8px 0; border: 1px solid var(--ink); padding: 10px 12px; font: 500 11px/16px var(--mono); letter-spacing: .05em;
+  text-transform: uppercase; color: var(--text); background: repeating-linear-gradient(135deg, transparent 0 6px, var(--rule-soft) 6px 7px); }
+.r-gap span { background: var(--surface); padding: 0 4px; margin-left: -4px; }
+.r-gap.live { border-color: var(--accent); }
+.empty { color: var(--dim); font: 500 11px/16px var(--mono); letter-spacing: .05em; text-transform: uppercase; padding: 12px 0; }
+
+/* ---------- direction 1: card first ---------- */
+.col { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.d1-stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.quiet { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 28px; }
+.quiet .big { font: 600 64px/1 var(--mono); letter-spacing: -.02em; color: var(--text); margin: 10px 0 4px; }
+.quiet .facts { margin-top: 22px; border-top: 1px solid var(--edge); }
+.quiet .facts div { display: flex; justify-content: space-between; height: 32px; align-items: center; border-bottom: 1px solid var(--rule-soft);
+  font: 500 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); }
+.quiet .facts b { color: var(--text); font-size: 14px; font-weight: 600; }
+.quiet p { color: var(--text2); font-size: 14px; line-height: 20px; margin: 18px 0 0; }
+.quiet.out .big { color: var(--accent); }
+.bigcard { flex: 1; margin: 14px 12px 12px; display: flex; flex-direction: column; padding: 16px 18px 16px; }
+.bigcard .cx { font-size: 27px; line-height: 35px; font-weight: 500; margin-top: 18px; flex: 1; letter-spacing: -.005em; }
+.bigcard .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.bigcard .acts .btn { height: 52px; }
+.bigcard .more { font: 500 10.5px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); height: 14px; margin-top: 10px; }
+.d1-handle { flex: 0 0 auto; height: 54px; border-top: 1px solid var(--edge); padding: 8px 12px 0; text-align: left; display: block; width: 100%; }
+.d1-handle::before { inset: 3px 6px; }
+.d1-handle .top { display: flex; justify-content: space-between; }
+.d1-handle .top .grip { width: 36px; height: 4px; background: var(--edge); margin-top: 4px; }
+.d1-handle .tick { display: block; font-size: 14px; line-height: 20px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.drawer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--ink);
+  display: flex; flex-direction: column; z-index: 5; }
+.drawer[hidden] { display: none; }
+.dr-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--edge); }
+.tabs { display: flex; border: 1px solid var(--edge); }
+.tabs button { height: 32px; width: 92px; font: 600 10.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); border-right: 1px solid var(--edge); }
+.tabs button:last-child { border-right: 0; }
+.tabs button.on { background: var(--inv-bg); color: var(--inv-fg); }
+.dr-head .btn { margin-left: auto; height: 32px; }
+.dr-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.dr-body .card { margin-bottom: 10px; }
+
+/* ---------- direction 2: transcript first ---------- */
+.d2-feed { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; }
+.callout { position: relative; margin: 2px 0 10px 72px; padding-left: 14px; }
+.callout::before { content: ""; position: absolute; left: 0; top: -6px; bottom: 50%; width: 10px; border-left: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+.callout::after { content: ""; position: absolute; left: -2px; top: -9px; width: 5px; height: 5px; background: var(--ink); }
+.callout.reply { margin-left: 0; padding-left: 0; } .callout.reply::before, .callout.reply::after { display: none; }
+.r-line.prompted .x { text-decoration: underline; text-decoration-color: var(--text2); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.d2-now { flex: 0 0 auto; height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-top: 1px solid var(--rule-soft);
+  font: 500 10.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); }
+.d2-now .w { flex: 1; white-space: nowrap; overflow: hidden; }
+.d2-now.out { color: var(--accent); }
+.newchip { position: absolute; left: 50%; transform: translateX(-50%); top: 162px; z-index: 4; height: 32px; padding: 0 14px;
+  background: var(--accent); color: var(--on-accent); font: 600 11px/1 var(--mono); letter-spacing: .06em; }
+.newchip[hidden] { display: none; }
+
+/* ---------- direction 3: ambient ---------- */
+.d3-top { flex: 0 0 auto; display: flex; justify-content: space-between; padding: 12px 14px; font: 500 10.5px/14px var(--mono);
+  letter-spacing: .06em; text-transform: uppercase; color: var(--text2); }
+.d3-center { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; position: relative; }
+.mark { display: grid; grid-template-columns: repeat(9, 14px); grid-auto-rows: 14px; gap: 5px; transition: opacity 400ms linear; }
+.mark i { border: 1px solid var(--edge); }
+.mark i.v { border-color: var(--rule-soft); }
+.mark i.on { background: var(--ink); border-color: var(--ink); }
+.mark i.c { background: var(--accent); border-color: var(--accent); }
+.mark i.blank { border: 0; }
+.mark.out i { background: transparent !important; border-color: var(--edge) !important; }
+.mark.out i.blank { border: 0 !important; }
+.d3-lines { text-align: center; font: 500 11px/20px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); }
+.d3-lines .main { color: var(--text); font-size: 13px; font-weight: 600; }
+.d3-lines .main.out { color: var(--accent); }
+.d3-card { position: absolute; left: 12px; right: 12px; top: 50%; transform: translateY(-50%); z-index: 3; transition: opacity 700ms linear; cursor: pointer; }
+.d3-card.fade { opacity: 0; }
+.d3-card .card { padding: 18px 18px 18px; }
+.d3-card .cx { font-size: 26px; line-height: 34px; font-weight: 500; margin-top: 14px; }
+.d3-card .hint { font: 500 10px/14px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); margin-top: 14px; }
+.d3-strip { flex: 0 0 auto; border-top: 1px solid var(--edge); }
+.tiles { display: flex; gap: 8px; padding: 8px 12px 10px; overflow-x: auto; height: 62px; scrollbar-width: none; }
+.tiles::-webkit-scrollbar { display: none; }
+.tile { flex: 0 0 74px; height: 44px; border: 1px solid var(--edge); padding: 5px 7px; text-align: left; font: 500 10px/15px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--text2); }
+.tile b { display: block; color: var(--text); font-weight: 600; font-size: 11px; }
+.tile.unread { border-color: var(--accent); }
+.tile.sel { background: var(--inv-bg); color: var(--inv-fg); border-color: var(--inv-bg); } .tile.sel b { color: var(--inv-fg); }
+.tiles .empty { padding: 0; line-height: 44px; }
+.d3 .ctl .keys { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+
+/* ---------- setup / consent / digest / guest ---------- */
+.sheetpage { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 18px 8px; }
+.titleblock h1 { font-size: 28px; line-height: 32px; font-weight: 600; margin: 6px 0 6px; letter-spacing: -.01em; color: var(--text); }
+.titleblock p { margin: 0; color: var(--text2); font-size: 14px; line-height: 20px; }
+.titleblock { border-bottom: 1px solid var(--ink); padding-bottom: 14px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--edge); }
+.seg button { height: 46px; font: 600 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text); border-right: 1px solid var(--edge); }
+.seg button:last-child { border-right: 0; }
+.seg button.on { background: var(--inv-bg); color: var(--inv-fg); }
+.seg button:disabled { color: var(--dim); background: repeating-linear-gradient(135deg, transparent 0 5px, var(--rule-soft) 5px 6px); }
+.help { font-size: 13px; line-height: 18px; color: var(--text2); margin: 8px 0 0; min-height: 36px; }
+.help .must { color: var(--accent); font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; }
+.inrow { display: grid; grid-template-columns: 1fr auto; align-items: center; width: 100%; text-align: left; min-height: 54px; padding: 6px 0;
+  border-bottom: 1px solid var(--rule-soft); }
+.inrow::before { inset: 0 -6px; }
+.inrow .n { font: 600 13px/18px var(--mono); letter-spacing: .04em; color: var(--text); }
+.inrow .d { font-size: 12.5px; line-height: 17px; color: var(--text2); }
+.inrow .st { font: 600 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; display: flex; align-items: center; justify-content: flex-end; width: 15ch; }
+.inrow .tag { display: inline-block; width: 5.4ch; text-align: center; margin-left: 8px; padding: 3px 0; }
+.inrow .tag.live { background: var(--accent); color: var(--on-accent); }
+.foot { flex: 0 0 auto; padding: 12px 18px 14px; border-top: 1px solid var(--edge); display: grid; gap: 8px; }
+.go { height: 56px; width: 100%; font: 700 14px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; background: var(--inv-bg); color: var(--inv-fg); }
+.go:disabled { background: transparent; border: 1px solid var(--edge); color: var(--dim); }
+.where { border: 1px solid var(--edge); padding: 10px 12px; font-size: 14px; line-height: 20px; }
+.where .lbl { display: block; margin-bottom: 2px; }
+
+.consent-state { display: flex; align-items: center; gap: 10px; font: 700 15px/1 var(--mono); letter-spacing: .06em; margin: 22px 0 14px; color: var(--text); }
+.consent-state .sq { width: 14px; height: 14px; }
+.consent-body h1 { font-size: 30px; line-height: 36px; margin: 0 0 10px; font-weight: 600; }
+.consent-body p { font-size: 16px; line-height: 23px; color: var(--text); margin: 0 0 14px; }
+.consent-body input { width: 100%; height: 46px; border: 1px solid var(--edge); background: var(--field); color: var(--text); padding: 0 10px; font-size: 16px; outline: 0; }
+.consent-body .wait { font: 500 11px/16px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text2); margin-top: 12px; }
+
+.dg h4 { margin: 0; }
+.dg .sess { font: 500 11px/16px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--text2); margin-top: 8px; }
+.dg ul { margin: 0; padding: 0; list-style: none; }
+.dg li { font-size: 14.5px; line-height: 21px; padding: 7px 0; border-bottom: 1px solid var(--rule-soft); color: var(--text); display: grid; grid-template-columns: 5.5ch 1fr; gap: 8px; }
+.dg li .t { font: 500 11px/21px var(--mono); color: var(--text2); }
+.dg li b { font-weight: 600; }
+.dg table { width: 100%; border-collapse: collapse; font: 500 11px/16px var(--mono); }
+.dg th { text-align: left; font-weight: 500; color: var(--text2); letter-spacing: .06em; padding: 4px 0; border-bottom: 1px solid var(--ink); }
+.dg td { padding: 6px 0; border-bottom: 1px solid var(--rule-soft); color: var(--text); }
+.dg td.r, .dg th.r { text-align: right; }
+.dg .tabsrow { margin-top: 12px; }
+
+.guest .g-log { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 18px; display: flex; flex-direction: column; gap: 10px; }
+.guest .g-you { align-self: flex-end; max-width: 85%; border: 1px solid var(--ink); background: var(--inv-bg); color: var(--inv-fg); padding: 8px 12px; font-size: 16px; line-height: 22px; }
+.guest .g-you small { display: block; color: inherit; opacity: .7; }
+.guest .card .cx { font-size: 19px; line-height: 26px; }
+.guest .gband { background: var(--inv-bg); color: var(--inv-fg); font: 700 12px/1 var(--mono); letter-spacing: .1em; padding: 9px 18px; display: flex; justify-content: space-between; }
+.hold { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; height: 52px; width: 100%; border: 1px solid var(--ink); position: relative; overflow: hidden; font: 700 13px/1 var(--mono); letter-spacing: .08em; }
+.hold .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); opacity: .18; }
+.hold span { position: relative; }
+
+/* sheets */
+.sheet-layer { position: absolute; inset: 0; z-index: 20; display: none; }
+.sheet-layer.on { display: block; }
+.sheet-layer .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--ink);
+  padding: 16px 18px calc(18px + env(safe-area-inset-bottom)); max-height: 82%; overflow-y: auto; box-shadow: 0 -12px 40px rgba(0,0,0,.45); }
+.sheet.proto-sheet { border-top: 1px dashed var(--ink); }
+.sheet h2 { font-size: 20px; line-height: 26px; margin: 4px 0 6px; font-weight: 600; }
+.sheet p { font-size: 14px; line-height: 20px; color: var(--text2); margin: 0 0 12px; }
+.sheet .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.sheet .stack { display: grid; gap: 8px; margin-top: 12px; }
+.sheet .stack .btn { width: 100%; text-align: left; height: 46px; }
+.sheet .say { margin-top: 10px; }
+.go-out { background: var(--accent) !important; color: var(--on-accent) !important; border-color: var(--accent) !important; }
+
+@media (prefers-reduced-motion: reduce) { .bk::before, .d3-card, .mark { transition: none; } .bk.wash::after { animation: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="proto" id="proto">
+    <span class="pl">Prototype</span>
+    <div class="dirs" id="dirs">
+      <button data-act="dir" data-v="1">1 CARD</button><button data-act="dir" data-v="2">2 <span class="long">TRANSCRIPT</span><span class="short">TEXT</span></button><button data-act="dir" data-v="3">3 AMBIENT</button>
+    </div>
+    <button class="pb" data-act="play" id="playBtn" title="Play or pause simulated time (space)">❚❚</button>
+    <button class="pb" data-act="speed" id="speedBtn" title="Simulated speed">4×</button>
+    <span class="pt" id="ptime">SIM PAUSED</span>
+    <button class="pb menu" data-act="menu" title="Prototype controls">⋯</button>
+  </div>
+  <div class="stagewrap">
+    <div class="phone" id="phone" data-theme="dark">
+      <div class="screen" id="screen"></div>
+      <div class="sheet-layer" id="sheet"></div>
+    </div>
+    <aside class="notes" id="notes"></aside>
+  </div>
+</div>
+<script>
+"use strict";
+/* Familiar: clickable prototype. Mock data only, invented talk, invented people. Every time is Pacific local time. */
+
+// ---------------------------------------------------------------- helpers
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pad = (n) => String(n).padStart(2, "0");
+const hms = (sec) => { sec = ((Math.floor(sec) % 86400) + 86400) % 86400; return pad(Math.floor(sec / 3600)) + ":" + pad(Math.floor(sec / 60) % 60) + ":" + pad(sec % 60); };
+const hm = (sec) => hms(sec).slice(0, 5);
+const mmss = (s) => { s = Math.max(0, Math.floor(s)); return pad(Math.floor(s / 60)) + ":" + pad(s % 60); };
+const DAY = "FRI 4 DEC 2026";
+const TZ = "PST";
+const INPUTS = [
+  { k: "puck", n: "PUCK", d: "EMEET OfficeCore M0 Plus · Bluetooth" },
+  { k: "lapel", n: "LAPEL", d: "USB-C lapel mic" },
+  { k: "builtin", n: "BUILT-IN", d: "The phone's own mic · always there" },
+];
+const KIND = { comment: "COMMENT", question: "QUESTION · ASK IT", fact: "FACT", remember: "REMEMBER" };
+const KSHORT = { comment: "CMNT", question: "ASK", fact: "FACT", remember: "KEEP" };
+
+// ---------------------------------------------------------------- mock scripts (invented)
+const TALK = {
+  realm: "personal", title: "“The Third Chair”", who: "Mara Ellison", where: "Hall B, a conference by the Bay",
+  startSec: 10 * 3600 + 32 * 60, lead: 14, drop: { at: 305, for: 24 },
+  lines: [
+    "Thanks for coming back after lunch. I want to talk about the third chair, the seat at the table that is now taken by something that is not a person.",
+    "Every meeting I've been in this year had one. Sometimes it's a notetaker bot, sometimes a colleague's agent, sometimes just a laptop everyone keeps glancing at.",
+    "And the question nobody asks out loud is: what is that chair for? Is it a witness, a participant, or a servant?",
+    "I run a small lab that studies how teams work with agents, mostly in hospitals and shipping yards, places where a wrong word costs something.",
+    "Our first finding was boring and important. People talk differently when they know an agent is listening, even a silent one.",
+    "They speak in finished sentences. They stop thinking out loud. The meeting gets cleaner and dumber at the same time.",
+    "So we tried a rule. The agent may listen, but it must say so, and anyone can switch it off with one gesture, no explanation needed.",
+    "Here's what surprised us. Almost nobody switched it off. But knowing they could changed how they talked. The rough thinking came back.",
+    "We called it the off-switch effect. Consent you can withdraw is a different thing from consent you gave once at the door.",
+    "Second finding. The agents that helped most spoke least. In one ward the agent averaged two interventions per shift.",
+    "Two. And the nurses rated it higher than the version that offered a suggestion every few minutes, which they called the intern.",
+    "Silence is not the absence of contribution. In those wards the record the agent kept was the contribution. The interventions were rare and late and right.",
+    "Third finding, and this is the one I want to argue with you about. Agents need to know who they're talking to.",
+    "An agent that serves one person well becomes dangerous when the phone gets handed across the table. It knows things that aren't the guest's to hear.",
+    "We saw this in shipping. A dispatcher hands her tablet to a driver, and the assistant cheerfully reminds them both about her performance review.",
+    "Yes. Funny once. So we built audience modes: the agent's memory is scoped to whoever is holding the device.",
+    "That sounds like a privacy feature. It's actually a character feature. The agent has to know what kind of room it's in, and become the right version of itself.",
+    "Some numbers. Across forty teams, sessions where the agent spoke more than six times an hour had lower trust scores by week three.",
+    "Trust didn't fall because the agent was wrong. It fell because people stopped feeling the room was theirs.",
+    "Teams with a quiet agent said something else. They said the agent had good timing. I find that phrase fascinating. Timing is a social skill.",
+    "How does an agent learn timing? Ours waited for natural pauses, the half second after someone finishes a thought, and never interrupted a sentence.",
+    "And it batched. If it had three things to say, it said the best one and kept the other two for the end of the day.",
+    "The end-of-day summary was the most loved feature by far. People forget most of a meeting by dinner. The digest remembers.",
+    "But the digest has to be honest about gaps. If the agent was switched off for ten minutes, the digest says so, with the times.",
+    "Now, a harder question. Who owns what the agent heard?",
+    "In our hospital work the answer was easy: the hospital. In client meetings it got messy fast.",
+    "Consultants started bringing agents to client sites. The client's words ended up in the consultant's personal memory. That's a leak with good intentions.",
+    "So we separated stores. Personal sessions and client sessions never share a memory, and the client session asks for consent before anything is recorded.",
+    "A tap on the screen, logged with the time. Not a clause in a contract nobody reads.",
+    "Some of you are thinking this is a lot of ceremony for a notetaker. Let me tell you why it isn't.",
+    "The notetaker framing is the problem. A notetaker is invisible. The third chair is not invisible. It has a voice, even when it chooses not to use it.",
+    "And that voice has a character. The agents people trusted had a consistent one: same tone, same restraint, the same few kinds of things to say.",
+    "We ended up with four kinds. A comment. A question you might ask. A fact. And a thing to remember. Nothing else earned its place.",
+    "Questions were the surprise. People loved being handed a question at the right moment. It kept the human as the one speaking.",
+    "The agent stays a step behind. The human stays at the center of the room. That ordering matters more than any capability.",
+    "Last finding, and then questions. The best agents were the ones that could be absent gracefully.",
+    "When a speaker asked for no AI in the room, the agent stopped, the record showed a clean gap, and when it came back it didn't pretend it had heard.",
+    "No guessing what was said in the gap. No reconstructing it from other people's notes. The gap stays a gap.",
+    "If you take one thing away: design the off switch first. Everything good followed from that.",
+    "Thank you. I think we have ten minutes for questions.",
+    "From the front: how do you handle a dropped connection? Does the agent lose what was said?",
+    "Our devices record locally first and send later. A dropout costs us latency, never the words. The phone is the source of truth.",
+    "Another hand. Do the agents ever speak aloud in the room?",
+    "Rarely, and only when asked. A card on a screen is quieter than a voice. We tested earpieces; people found them tiring after an hour.",
+    "Alright, I'm told we're out of time. Thank you all. Find me at the break.",
+  ],
+  cards: [
+    { after: 10, delay: 9, kind: "question", text: "Ask her: in the two-per-shift ward, what did the agent do between interventions? Keep a record, or only wait for its moment?" },
+    { after: 16, delay: 7, kind: "remember", text: "Her phrase for your guest mode and public canon: “a character feature, not a privacy feature.” Worth keeping for the Familiar write-up." },
+    { after: 18, delay: 10, kind: "fact", text: "Interruption research (Gloria Mark) puts full recovery from a switch at about 23 minutes. Six interventions an hour leaves a room no time to recover." },
+    { after: 32, delay: 8, kind: "comment", text: "She just named your four card kinds: comment, question, fact, remember. Convergent design. A good person to find at the break." },
+  ],
+  digest: {
+    said: [
+      "Mara Ellison's lab studies teams working with agents in hospitals and shipping yards.",
+      "The agents that helped most spoke least: about two interventions a shift in one ward, rated above a version that spoke every few minutes.",
+      "Audience modes: memory scoped to whoever holds the device. Her words: a character feature, not a privacy feature.",
+      "Client work: separate stores and a consent tap before anything records.",
+      "Her closing line: design the off switch first.",
+    ],
+    people: [["Mara Ellison", "Speaker. Runs a lab on teams and agents. Said to find her at the break."], ["Front-row questioner", "Asked about dropped connections. Name not caught."]],
+    questions: ["Did the forty teams include this year's shipping sites?", "Does she have the earpiece fatigue data written up?"],
+    follow: ["Find Mara at the break; ask for the trust-by-week-three numbers.", "Set Familiar's card rate beside her six-an-hour line after the conference.", "Send her the four card kinds; she arrived at the same set."],
+  },
+};
+const CLIENT = {
+  realm: "company", title: "Tidewater Robotics", who: "Dana Whitfield", where: "Client office, Tidewater Robotics",
+  startSec: 14 * 3600, lead: 3, drop: null,
+  lines: [
+    "So the field techs are the ones we care about. Forty of them, mostly in the Central Valley, servicing irrigation robots.",
+    "Right now when a robot faults, the tech calls the hotline, waits on hold, and reads error codes to someone in Fresno.",
+    "And the someone in Fresno is usually Luis, who has been here eleven years and is the only one who knows the old firmware.",
+    "So what you want is Luis, available at two in the morning, without burning out Luis.",
+    "Exactly. Without burning out Luis. Write that down.",
+    "Where does the knowledge live today? Tickets, a wiki, Luis's head?",
+    "Tickets go back six years. The wiki is about half wrong. Luis's head is the real database.",
+    "Then the first step isn't the agent at all. It's sitting with Luis for a few days and recording how he diagnoses.",
+    "He'd be into that, honestly. He's been asking for someone to write it down for years.",
+    "What does a technician actually hold in the field? Phones? Ruggedized tablets?",
+    "Phones. Mostly Android. Signal is bad in about a third of the orchards.",
+    "Then the agent has to work offline, or degrade well. Cached manuals, cached fault trees, sync when back in range.",
+    "How much does that cost us, roughly? The board wants a number before January.",
+    "For a pilot, a few weeks of work and a small monthly model spend. I'd want to see the ticket data before I commit to a figure.",
+    "We can get you an export of the tickets. Anonymized?",
+    "Please. Strip names and customer addresses; keep the fault codes and resolutions.",
+    "And this conversation, the recording, where does it go?",
+    "It stays in a store for your company only, separate from anything personal, and you can ask for it deleted.",
+    "Good. Then let's do it. Same time next Thursday?",
+    "Thursday works. I'll send a short summary today.",
+  ],
+  cards: [
+    { after: 8, delay: 8, kind: "remember", text: "Luis: eleven years, the only one who knows the old firmware. The real first deliverable is his diagnostic process, recorded with his consent." },
+    { after: 13, delay: 7, kind: "question", text: "Ask what an hour of robot downtime costs them. It sizes the pilot better than ticket volume, and it is what their board will ask." },
+  ],
+  digest: {
+    said: [
+      "Forty field techs servicing irrigation robots; fault calls end up with one veteran, Luis.",
+      "Proposed first step: record how Luis diagnoses, before building any agent.",
+      "Techs carry Android phones; a third of the orchards have poor signal, so the agent must work offline.",
+      "The board wants a figure before January.",
+    ],
+    people: [["Dana Whitfield", "Head of field operations, Tidewater Robotics."], ["Luis (mentioned)", "Eleven years at Tidewater; the only one who knows the old firmware."]],
+    questions: ["What does an hour of robot downtime cost them?"],
+    follow: ["Send Dana a short summary today.", "Ticket export, anonymized: names and addresses stripped, fault codes kept.", "Next meeting Thursday, same time."],
+  },
+};
+function prepare(sc) {
+  let t = sc.lead;
+  sc.L = sc.lines.map((text, i) => {
+    const words = text.split(/\s+/).length;
+    const l = { i, text, start: t, end: t + words / 2.45, lag: 2.3 + ((i * 37) % 19) / 10 };
+    t = l.end + 0.9 + ((i * 53) % 7) / 4;
+    return l;
+  });
+  sc.length = t;
+}
+prepare(TALK); prepare(CLIENT);
+
+// ---------------------------------------------------------------- state
+const S = {
+  dir: 1, screen: "setup", playing: true, speed: 4, guest: false,
+  setup: { realm: "personal", agent: "gregorovich", canon: "private", inputs: { puck: true, lapel: true, builtin: true } },
+  s: null, done: [], seq: 0, item: 0,
+  ui: { key: "", n: 0, sheet: null, drawer: false, tab: "tx", d3: null, dgTab: "personal", endArm: 0, stageKey: "" },
+};
+
+function newSession() {
+  const c = S.setup, sc = c.realm === "company" ? CLIENT : TALK;
+  const company = c.realm === "company";
+  return {
+    id: ++S.seq, sc, base: sc.startSec, t: 0,
+    cfg: { realm: c.realm, agent: c.agent, canon: company ? "public" : c.canon, inputs: { ...c.inputs } },
+    off: company ? null : 0, consentAt: company ? null : 0,
+    feed: [], ls: sc.L.map(() => 0), lt: [], li: 0, cs: sc.cards.map(() => 0),
+    gaps: [], out: null, link: "live", down: null, drops: [], resendUntil: 0, dropDone: false,
+    heard: 0, reqs: 0, spend: 0, replies: [], lastCard: null, lastLag: null, stopped: null,
+  };
+}
+const liveInput = (s) => INPUTS.find((x) => s.cfg.inputs[x.k]);
+function push(item) { item.id = ++S.item; S.s.feed.push(item); return item; }
+function ev(kind, detail, extra) { return push(Object.assign({ type: "event", kind, t: S.s.t, detail: detail || "" }, extra || {})); }
+function request(trigger, withCard) {
+  const s = S.s; s.reqs++;
+  let usd = s.reqs === 1 ? 0.0124 : 0.0017 + (s.reqs % 5) * 0.0001;
+  if (withCard) usd += 0.0009;
+  s.spend += usd;
+}
+function overlapsGap(s, a, b) {
+  if (s.out && b > s.out.from) return true;
+  return s.gaps.some((g) => b > g.from && a < g.to);
+}
+
+// ---------------------------------------------------------------- simulation
+function advance(dt) {
+  const s = S.s; if (!s || s.stopped) return;
+  while (dt > 0) { const d = Math.min(dt, 0.5); dt -= d; s.t += d; step(d); }
+}
+function step(d) {
+  const s = S.s, t = s.t, sc = s.sc;
+  if (sc.drop && !s.dropDone && s.off !== null && t >= s.off + sc.drop.at) { s.dropDone = true; if (!s.out) dropLink(s.off + sc.drop.at, sc.drop.for); }
+  if (s.link === "down" && t >= s.down.to) {
+    const held = s.down.to - s.down.from;
+    s.link = "resend"; s.resendUntil = t + Math.max(2, held / 6);
+    ev("reconnect", `resending ${Math.round(held)} s held on the phone`);
+  }
+  if (s.link === "resend" && t >= s.resendUntil) { s.link = "live"; ev("caught_up", "all held audio stored · 0 samples lost"); }
+  const listening = !s.out && s.off !== null;
+  if (listening && s.link === "live" && t > s.off) { s.heard += d; if (s.heard >= 40) { s.heard -= 40; request("interval"); } }
+
+  // transcript lines, a few seconds behind the room
+  const L = sc.L;
+  for (let i = s.li; i < L.length; i++) {
+    if (s.ls[i] !== 0) { if (i === s.li) s.li++; continue; }
+    if (s.off === null) break;
+    const l = L[i], st = s.off + l.start, en = s.off + l.end;
+    if (en + l.lag > t) break;
+    if (overlapsGap(s, st, en)) { s.ls[i] = -1; s.li = i + 1; continue; }
+    if (s.link !== "live") break;
+    s.ls[i] = 1; s.lt[i] = t; s.li = i + 1; s.lastLag = t - en;
+    push({ type: "line", i, text: l.text, t, spoken: st });
+  }
+  // the listener: silent by default, one card now and then
+  sc.cards.forEach((c, k) => {
+    if (s.cs[k] !== 0) return;
+    const ls = s.ls[c.after];
+    if (ls === -1) { s.cs[k] = -1; return; }
+    if (ls !== 1) return;
+    const due = s.lt[c.after] + c.delay;
+    if (t < due) return;
+    if (s.out || s.gaps.some((g) => g.to > s.lt[c.after])) { s.cs[k] = -1; return; }
+    if (s.link !== "live") return;
+    s.cs[k] = 1;
+    emitCard({ kind: c.kind, text: c.text, line: c.after });
+  });
+  // answers to what was typed
+  s.replies = s.replies.filter((r) => {
+    if (t < r.due) return true;
+    if (s.out) return false;
+    if (s.link !== "live") return true;
+    emitCard(r.card);
+    return false;
+  });
+}
+function emitCard(o) {
+  const s = S.s;
+  request(o.reply ? "say" : "pause", true);
+  const c = push({ type: "card", kind: o.kind, text: o.text, line: o.line ?? null, reply: o.reply || null, ref: o.ref || null,
+    guest: !!o.guest, held: S.guest && !o.guest, read: false, kept: false, t: s.t });
+  if (!c.guest) s.lastCard = s.t;
+  return c;
+}
+function dropLink(from, dur) {
+  const s = S.s;
+  if (s.link !== "live") return;
+  s.link = "down"; s.down = { from, to: from + dur }; s.drops.push(s.down);
+  ev("disconnect", "the phone keeps recording and holds the audio");
+}
+function toggleAi() {
+  const s = S.s; if (!s || s.stopped) return;
+  if (!s.out) {
+    s.out = { from: s.t };
+    ev("ai_out", "capture and listener stopped 0.3 s after the tap");
+  } else {
+    const g = { from: s.out.from, to: s.t };
+    s.gaps.push(g); s.out = null;
+    push({ type: "gap", from: g.from, to: g.to });
+    ev("ai_in", `gap ${mmss(g.to - g.from)} · nothing taken`);
+  }
+}
+function setInput(k, on) {
+  const s = S.s;
+  const before = s ? liveInput(s).k : null;
+  const tgt = s ? s.cfg.inputs : S.setup.inputs;
+  if (k === "builtin") return;
+  tgt[k] = on;
+  if (s && liveInput(s).k !== before) ev("input", `${liveInput(s).n} is live${on ? "" : ` · ${INPUTS.find((x) => x.k === k).n} gone`}`);
+}
+
+const REPLY_PRIVATE = [
+  [/question|ask/i, "question", "Ask her whether trust came back when an over-talkative agent was quieted mid-study, or whether the room stayed wary."],
+  [/who|people|met|name/i, "remember", "So far today: Mara Ellison, the speaker, and the front-row questioner on dropouts, name not caught. Both go in the digest."],
+  [/summar|so far|recap|gist/i, "comment", "So far: quiet agents earn trust; audience modes are character, not privacy; consent you can withdraw beats consent at the door."],
+  [/./, "comment", "Noted, and folded into today's digest. Nothing in the room needs you right now."],
+];
+const REPLY_COMPANY = [
+  [/cost|price|number|budget/i, "fact", "They said: forty techs, six years of tickets, a board figure before January. No downtime cost yet; that is the missing number."],
+  [/./, "comment", "Noted for this meeting's record, in Tidewater's store only."],
+];
+const REPLY_GUEST = [
+  [/who|what are you|name|gregor/i, "comment", "I'm GregorOvich, an agent that works alongside Atin. I listen, stay mostly quiet, and now and then put a short card on his phone."],
+  [/talk|mara|speaker|chair/i, "comment", "Her claim: the agents that helped most spoke least. Two interventions a shift beat one every few minutes. I agree, though I'm biased."],
+  [/record|privacy|consent|listen/i, "fact", "Atin's sessions stay on his own machines, for his memory only. Client meetings ask consent first and keep a separate store."],
+  [/./, "comment", "Good question. In guest mode I keep to what's said in the room and what's public about me. Ask me about the talk, or about agents."],
+];
+function say(text, guest) {
+  const s = S.s; text = text.trim();
+  if (!s || !text || s.out || s.stopped) return false;
+  const e = ev("say", text, { guest: !!guest });
+  const table = guest ? REPLY_GUEST : s.cfg.realm === "company" ? REPLY_COMPANY : REPLY_PRIVATE;
+  const [, kind, reply] = table.find(([re]) => re.test(text));
+  s.replies.push({ due: s.t + 5 + Math.random() * 2, card: { kind, text: reply, reply: text, ref: e.id, guest: !!guest } });
+  return true;
+}
+
+// ---------------------------------------------------------------- derived values
+function level() {
+  const s = S.s;
+  if (!s || s.out || s.off === null || s.stopped) return 0;
+  const t = s.t, rt = performance.now() / 1000;
+  const speaking = s.sc.L.some((l) => t >= s.off + l.start && t <= s.off + l.end);
+  const n = (Math.sin(rt * 9.1) + Math.sin(rt * 4.3 + 1.7) + Math.sin(rt * 13.7) + 3) / 6;
+  return speaking ? 0.42 + 0.5 * n : 0.04 + 0.12 * n;
+}
+function counts() {
+  const s = S.s; const cards = s.feed.filter((f) => f.type === "card" && !f.guest);
+  return { cards: cards.length, unread: cards.filter((c) => !c.read && !c.held).length };
+}
+function vals() {
+  const s = S.s, v = {};
+  if (!s) {
+    const sc = S.setup.realm === "company" ? CLIENT : TALK;
+    Object.assign(v, { clock: hms(sc.startSec - 40), realm: S.setup.realm ? S.setup.realm.toUpperCase() : "—", canon: "—", input: "—", link: "—", spend: "$0.000" });
+    return v;
+  }
+  const now = s.base + s.t;
+  const c = counts();
+  v.clock = hms(now);
+  v.t0 = hm(s.base);
+  v.realm = s.cfg.realm.toUpperCase();
+  v.canon = s.cfg.canon.toUpperCase();
+  v.input = liveInput(s).n;
+  v.link = s.link === "live" ? "LIVE" : s.link === "down" ? `HELD ${pad(Math.floor(s.t - s.down.from))} s` : "RESENDING";
+  v.spend = "$" + s.spend.toFixed(3);
+  v.rate = s.t > 60 ? "$" + (s.spend / (s.t / 3600)).toFixed(2) + "/H" : "—";
+  const since = s.t - (s.lastCard ?? (s.consentAt ?? s.t));
+  v.since = mmss(since);
+  v.reqs = String(s.reqs);
+  v.cardsN = String(c.cards);
+  v.silent = s.reqs ? Math.round(100 * (1 - Math.min(c.cards, s.reqs) / s.reqs)) + "%" : "—";
+  v.lag = s.out ? "OFF THE RECORD" : s.link === "down" ? `HELD ${Math.floor(s.t - s.down.from)} s ON PHONE` : s.link === "resend" ? "CATCHING UP" :
+    s.lastLag == null ? "WAITING FOR SPEECH" : `${Math.max(1, Math.round(s.lastLag))} s BEHIND`;
+  const lines = s.feed.filter((f) => f.type === "line");
+  v.lastline = lines.length ? lines[lines.length - 1].text : "Nothing heard yet.";
+  v.nlines = String(lines.length);
+  v.aim = s.out ? "BACK ON THE RECORD" : "OFF THE RECORD";
+  v.aix = s.out ? `OFF ${mmss(s.t - s.out.from)} · NOTHING HEARD` : "STOP LISTENING WITHIN 1 s";
+  v.outsince = s.out ? hms(s.base + s.out.from) : "";
+  v.outfor = s.out ? mmss(s.t - s.out.from) : "";
+  v.state = s.out ? `OFF THE RECORD · ${mmss(s.t - s.out.from)}` : s.link === "down" ? `HOLDING ${Math.floor(s.t - s.down.from)} s ON THE PHONE` :
+    s.link === "resend" ? "CATCHING UP · NOTHING LOST" : `LISTENING · QUIET ${mmss(since)}`;
+  v.realmcanon = `${v.realm} · ${v.canon} CANON`;
+  v.waitfor = s.consentAt === null ? mmss(s.t) : "";
+  return v;
+}
+
+// ---------------------------------------------------------------- shared fragments
+const meterHTML = (n = 12) => `<span class="meter" data-meter>${"<i></i>".repeat(n)}</span>`;
+function railHTML() {
+  return `<div class="rail">
+    <div class="cell"><small>Realm</small><b data-v="realm"></b></div>
+    <div class="cell"><small>Canon</small><b data-v="canon"></b></div>
+    <div class="cell"><small>Local · ${TZ}</small><b data-v="clock"></b></div>
+    <button class="cell bk" data-act="inputs"><small>Mic</small><b><span class="sq live" data-sq></span><span data-v="input"></span></b>${meterHTML(6)}</button>
+    <div class="cell"><small>Link</small><b data-v="link" data-link></b></div>
+    <div class="cell"><small>Spend so far</small><b data-v="spend"></b></div>
+  </div>`;
+}
+const tlHTML = (compact) => `<div class="tl${compact ? " compact" : ""}" data-tl><div class="tl-track"></div>
+  <div class="tl-axis"><span data-v="t0"></span><span>${compact ? "" : "TIMELINE"}</span><span data-v="clock"></span></div><div class="tl-notes"></div></div>`;
+function ctlHTML(keys) {
+  return `<div class="ctl">
+    <button class="ai bk primary" data-act="ai" data-ai><span class="m" data-v="aim"></span><span class="x" data-v="aix"></span></button>
+    ${keys}
+  </div>`;
+}
+const sayHTML = (ph) => `<form class="say" data-form="say"><input name="say" placeholder="${esc(ph)}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences"><button class="btn bk" type="submit">SEND</button></form>`;
+function cardHTML(c, cls = "") {
+  const s = S.s;
+  let src = "";
+  if (c.line != null) src = `<div class="src">FROM ${hms(s.base + s.off + s.sc.L[c.line].start)} · <q>${esc(clip(s.sc.L[c.line].text, 70))}</q></div>`;
+  else if (c.reply) src = `<div class="src">REPLY TO YOU · <q>${esc(clip(c.reply, 70))}</q></div>`;
+  return `<div class="card ${cls}${c.read ? "" : " unread"}" data-card="${c.id}">
+    <div class="ch"><span class="k">${KIND[c.kind]}</span><span>${hms(s.base + c.t)}</span></div>
+    <div class="cx">${esc(c.text)}</div>${src}</div>`;
+}
+function clip(t, n) { return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; }
+function lineRow(it) {
+  const s = S.s;
+  return `<div class="r-line" data-line="${it.i}"><span class="t">${hms(s.base + it.spoken)}</span><span class="x">${esc(it.text)}</span></div>`;
+}
+const EV_WORDS = {
+  started: "SESSION STARTED", consent: "CONSENT GIVEN", ai_out: "OFF THE RECORD", ai_in: "BACK ON THE RECORD", disconnect: "LINK DROPPED", reconnect: "LINK BACK",
+  caught_up: "CAUGHT UP", say: "YOU", stopped: "SESSION ENDED", input: "MIC", guest_on: "GUEST MODE", guest_off: "HANDED BACK",
+};
+function evRow(it) {
+  const s = S.s;
+  if (it.kind === "say") return `<div class="r-ev say" data-say="${it.id}"><span class="t">${hms(s.base + it.t)}</span><span class="w"><b class="mono" style="font-size:11px;letter-spacing:.06em">${it.guest ? "GUEST" : "YOU"}</b> ${esc(it.detail)}</span></div>`;
+  return `<div class="r-ev"><span class="t">${hms(s.base + it.t)}</span><span class="w"><b>${EV_WORDS[it.kind] || it.kind}</b>${it.detail ? " · " + esc(it.detail) : ""}</span></div>`;
+}
+function gapRow(it) {
+  const s = S.s;
+  return `<div class="r-gap"><span>GAP ${hms(s.base + it.from)}–${hms(s.base + it.to)} · ${mmss(it.to - it.from)}</span><br><span>OFF THE RECORD · NOTHING TAKEN · NOT GUESSED</span></div>`;
+}
+function drawTimeline(el) {
+  const s = S.s, T = Math.max(s.t, 90), P = (x) => (100 * Math.max(0, Math.min(x, T)) / T).toFixed(3) + "%";
+  const W = (a, b) => (100 * Math.max(0, Math.min(b, T) - a) / T).toFixed(3) + "%";
+  let h = "";
+  const recFrom = s.consentAt ?? s.t;
+  if (recFrom > 0) h += `<div class="s wait" style="left:0;width:${W(0, recFrom)}"></div>`;
+  h += `<div class="s rec" style="left:${P(recFrom)};width:${W(recFrom, s.t)}"></div>`;
+  for (const d of s.drops) h += `<div class="s held" style="left:${P(d.from)};width:${W(d.from, Math.min(d.to, s.t))}"></div>`;
+  for (const g of s.gaps) h += `<div class="s gap" style="left:${P(g.from)};width:${W(g.from, g.to)}"></div>`;
+  if (s.out) h += `<div class="s gap now" style="left:${P(s.out.from)};width:${W(s.out.from, s.t)}"></div>`;
+  for (const c of s.feed) if (c.type === "card" && !c.guest && !c.held) h += `<div class="tk${c.read ? "" : " unread"}" style="left:${P(c.t)}"></div>`;
+  h += `<div class="hd" style="left:calc(${P(s.t)} - 2px)"></div>`;
+  $(".tl-track", el).innerHTML = h;
+  const notes = [];
+  if (s.out) notes.push({ from: s.out.from, html: `<div class="out">OFF THE RECORD SINCE ${hms(s.base + s.out.from)} · ${mmss(s.t - s.out.from)} · NOTHING TAKEN</div>` });
+  for (const g of s.gaps) notes.push({ from: g.from, html: `<div>GAP ${hms(s.base + g.from)}–${hms(s.base + g.to)} · ${mmss(g.to - g.from)} · OFF THE RECORD</div>` });
+  for (const d of s.drops) notes.push({ from: d.from, html: `<div>LINK ${hms(s.base + d.from)}–${hms(s.base + Math.min(d.to, s.t))} · HELD ON PHONE · ${d.to <= s.t && s.link === "live" ? "RESENT, 0 LOST" : "BUFFERING"}</div>` });
+  if (s.consentAt === null) notes.push({ from: 0, html: `<div>WAITING FOR CONSENT · NOTHING RECORDS</div>` });
+  else if (s.cfg.realm === "company") notes.push({ from: -1, html: `<div>CONSENT ${hms(s.base + s.consentAt)} · RECORDING FROM THEN</div>` });
+  notes.sort((a, b) => b.from - a.from);
+  const rows = el.classList.contains("compact") ? 1 : 2;
+  const out = notes.slice(0, rows).map((n) => n.html);
+  while (out.length < rows) out.push(`<div>${out.length === 0 ? "NO GAPS · EVERY SECOND HEARD" : "&nbsp;"}</div>`);
+  $(".tl-notes", el).innerHTML = out.join("");
+}
+
+// ---------------------------------------------------------------- screens
+function mount() {
+  const scr = $("#screen");
+  $("#phone").dataset.theme = S.guest && S.screen === "live" ? "light" : "dark";
+  S.ui.n = 0; S.ui.stageKey = "";
+  if (S.screen === "setup") scr.innerHTML = setupHTML();
+  else if (S.screen === "consent") scr.innerHTML = consentHTML();
+  else if (S.screen === "digest") scr.innerHTML = digestHTML();
+  else if (S.guest) scr.innerHTML = guestHTML();
+  else scr.innerHTML = [null, d1HTML, d2HTML, d3HTML][S.dir]();
+  if (S.screen === "live" && !S.guest && S.dir === 3) buildMark();
+  sync(true);
+  renderNotes();
+}
+function layoutKey() { return `${S.screen}|${S.dir}|${S.guest}|${S.screen === "digest" ? S.ui.dgTab : ""}|${S.screen === "setup" ? JSON.stringify(S.setup) : ""}`; }
+
+// ----- setup
+function setupHTML() {
+  const c = S.setup, company = c.realm === "company";
+  const canon = company ? "public" : c.canon;
+  const sc = company ? CLIENT : TALK;
+  const live = INPUTS.find((x) => c.inputs[x.k]);
+  return `<div class="sheetpage">
+    <div class="titleblock"><div class="plac">01 / NEW SESSION · ${DAY}</div><h1>Start a session</h1>
+      <p>Nothing records without a realm. The realm decides where the session is kept and which canon speaks.</p></div>
+    <div class="zone"><b>A</b>Realm</div>
+    <div class="seg"><button class="bk ${c.realm === "personal" ? "on" : ""}" data-act="realm" data-v="personal">Personal</button><button class="bk ${company ? "on" : ""}" data-act="realm" data-v="company">Company</button></div>
+    <p class="help">${c.realm === null ? '<span class="must">■ Choose a realm. A session without one is refused.</span>' :
+      company ? "A client's store, never your personal memory. Consent before anything records. Public canon only." :
+      "Your memory, kept on your own machines. The full canon may speak when only you read the cards."}</p>
+    <div class="zone"><b>B</b>Agent</div>
+    <div class="seg"><button class="bk on" data-act="noop">GregorOvich</button><button disabled>Phosphor · later</button></div>
+    <div class="zone"><b>C</b>What the agent knows of you</div>
+    <div class="seg"><button class="bk ${canon === "private" ? "on" : ""}" data-act="canon" data-v="private" ${company ? "disabled" : ""}>Knows you</button><button class="bk ${canon === "public" ? "on" : ""}" data-act="canon" data-v="public">Guest-safe</button></div>
+    <p class="help">The canon is the text that makes the agent who it is: its voice, its covenant (how it behaves), and the pages it keeps about you: your projects, the people you know, what you are working through.</p>
+    <p class="help">${company ? "A company session is always guest-safe: the agent keeps its voice and manners but has none of the pages about you, so nothing personal can surface in front of a client." :
+      canon === "private" ? "Knows you: the whole canon. Cards can draw on your life (“this connects to what you told Marta last week”). Only for when you alone read the screen." : "Guest-safe: voice and covenant only, none of the pages about you. Use it when someone else may see the cards or you hand them the phone."}</p>
+    <div class="zone"><b>D</b>Live input</div>
+    ${INPUTS.map((x) => inRowHTML(x, c.inputs, live)).join("")}
+    <p class="help">iOS takes one input at a time: the puck, then the lapel, then the phone. Tap to plug or unplug (simulated).</p>
+    <div class="zone"><b>E</b>Where (mock)</div>
+    <div class="where"><span class="lbl">${company ? "CLIENT MEETING · 14:00" : "TALK · 10:32"}</span>${esc(sc.title)} · ${esc(sc.where)}</div>
+  </div>
+  <div class="foot"><button class="go bk primary" data-act="start" ${c.realm ? "" : "disabled"}>${c.realm ? (company ? "Start · consent next" : "Start listening") : "Choose a realm"}</button></div>`;
+}
+function inRowHTML(x, inputs, live) {
+  const on = inputs[x.k], isLive = live && live.k === x.k;
+  return `<button class="inrow bk" data-act="inrow" data-v="${x.k}" ${x.k === "builtin" ? 'data-fixed="1"' : ""}>
+    <span><span class="n">${x.n}</span><br><span class="d">${x.d}</span></span>
+    <span class="st"><span class="sq ${on ? "on" : ""}"></span>${on ? (x.k === "builtin" ? "READY" : "PLUGGED") : "UNPLUGGED"}<span class="tag ${isLive ? "live" : ""}">${isLive ? "LIVE" : ""}</span></span>
+  </button>`;
+}
+
+// ----- consent
+function consentHTML() {
+  return `${railHTML()}
+  <div class="sheetpage consent-body">
+    <div class="plac">02 / CONSENT · COMPANY · ${esc(CLIENT.title)}</div>
+    <div class="consent-state"><span class="sq"></span>NOTHING IS RECORDING</div>
+    <h1>Ask the room first.</h1>
+    <p>Say that GregorOvich will listen and take notes for this meeting, kept in Tidewater's store only, and that anyone can switch it off at any time. Tap when everyone present has agreed.</p>
+    <input id="consentNote" placeholder="Who agreed (optional)" autocomplete="off">
+    <div class="wait">WAITING <span data-v="waitfor"></span> · NO AUDIO TAKEN · NO REQUESTS</div>
+  </div>
+  <div class="foot"><button class="go bk primary" data-act="consent">They agreed · start recording</button><button class="btn" data-act="cancel">Cancel session</button></div>`;
+}
+
+// ----- direction 1: card first
+function keys3() {
+  return `${sayHTML("Type to GregorOvich")}
+    <div class="keys"><button class="btn bk" data-act="guest">Guest</button><button class="btn bk" data-act="inputs">Mic</button><button class="btn bk" data-act="end" data-end>End day</button></div>`;
+}
+function d1HTML() {
+  return `<div class="col">${railHTML()}
+    <div class="col">
+    <div class="d1-stage" id="d1stage"></div>
+    <button class="d1-handle bk" data-act="drawer">
+      <span class="top"><span class="lbl">Transcript · <span data-v="nlines"></span> lines · <span data-v="lag"></span></span><span class="grip"></span></span>
+      <span class="tick" data-v="lastline"></span></button>
+    <div class="drawer" id="drawer" ${S.ui.drawer ? "" : "hidden"}>
+      <div class="dr-head"><div class="tabs">
+        <button class="${S.ui.tab === "tx" ? "on" : ""}" data-act="tab" data-v="tx">Transcript</button><button class="${S.ui.tab === "cards" ? "on" : ""}" data-act="tab" data-v="cards">Cards</button><button class="${S.ui.tab === "log" ? "on" : ""}" data-act="tab" data-v="log">Log</button></div>
+        <button class="btn bk" data-act="drawer">Close</button></div>
+      ${tlHTML(false)}
+      <div class="dr-body" id="drbody">
+        <div class="list" id="d1tx" ${S.ui.tab === "tx" ? "" : "hidden"}><div class="empty">Waiting for speech</div></div>
+        <div class="list" id="d1cards" ${S.ui.tab === "cards" ? "" : "hidden"}><div class="empty">No cards yet. Silence is the default.</div></div>
+        <div class="list" id="d1log" ${S.ui.tab === "log" ? "" : "hidden"}></div>
+      </div></div></div>
+    ${ctlHTML(keys3())}</div>`;
+}
+function d1Item(it) {
+  const tx = $("#d1tx"), cards = $("#d1cards"), log = $("#d1log");
+  if (it.type === "line") appendTo(tx, lineRow(it));
+  else if (it.type === "gap") appendTo(tx, gapRow(it));
+  else if (it.type === "card" && !it.guest && !it.held) prependTo(cards, cardHTML(it));
+  else if (it.type === "event") {
+    if (it.kind !== "say" || !it.guest) appendTo(log, evRow(it));
+    if (["ai_out", "disconnect", "caught_up", "say", "consent", "input"].includes(it.kind) && !it.guest) appendTo(tx, evRow(it));
+  }
+}
+function d1Stage() {
+  const s = S.s, st = $("#d1stage");
+  const card = s.feed.find((f) => f.type === "card" && !f.guest && !f.held && !f.read);
+  const key = card ? "c" + card.id : s.out ? "out" : "quiet";
+  if (key === S.ui.stageKey) return;
+  S.ui.stageKey = key;
+  if (card) {
+    const waiting = s.feed.filter((f) => f.type === "card" && !f.guest && !f.held && !f.read).length - 1;
+    st.innerHTML = `<div class="bigcard card unread" data-card="${card.id}">
+      <div class="ch"><span class="k">■ ${KIND[card.kind]}</span><span>${hms(s.base + card.t)}</span></div>
+      <div class="cx">${esc(card.text)}</div>
+      ${card.line != null ? `<div class="src">FROM ${hms(s.base + s.off + s.sc.L[card.line].start)} · <q>${esc(clip(s.sc.L[card.line].text, 90))}</q></div>` :
+        `<div class="src">REPLY TO YOU · <q>${esc(clip(card.reply || "", 90))}</q></div>`}
+      <div class="acts"><button class="btn bk" data-act="keep" data-v="${card.id}">Keep</button><button class="btn inv bk primary" data-act="done" data-v="${card.id}">Done</button></div>
+      <div class="more">${waiting > 0 ? `+${waiting} MORE WAITING` : ""}</div></div>`;
+  } else if (s.out) {
+    st.innerHTML = `<div class="quiet out"><div class="plac">■ OFF THE RECORD · SINCE <span data-v="outsince"></span></div>
+      <div class="big" data-v="outfor"></div><div class="lbl">NOTHING IS TAKEN · NO REQUESTS</div>
+      <p>The room asked for no AI. The microphone is closed and the listener makes no request. The gap is logged with its times; nothing in it will be guessed.</p></div>`;
+  } else {
+    st.innerHTML = `<div class="quiet"><div class="plac">■ LISTENING · GREGOROVICH</div>
+      <div class="big" data-v="since"></div><div class="lbl">SINCE THE LAST CARD</div>
+      <div class="facts"><div>REQUESTS<b data-v="reqs"></b></div><div>CARDS<b data-v="cardsN"></b></div><div>STAYED SILENT<b data-v="silent"></b></div><div>RATE<b data-v="rate"></b></div></div>
+      <p>Silence is the default. A card takes this screen only when it earns the glance.</p></div>`;
+  }
+}
+
+// ----- direction 2: transcript first
+function d2HTML() {
+  return `<div class="col">${railHTML()}${tlHTML(false)}
+    <div class="d2-feed" id="d2feed"><div class="list" id="d2list"><div class="empty">Waiting for speech</div></div></div>
+    <button class="newchip" id="newchip" data-act="newchip" hidden>■ NEW CARD ↑</button>
+    <div class="d2-now" id="d2now"><span class="sq live" data-sq></span><span class="w"><span data-v="clock"></span> · <span data-v="lag"></span></span>${meterHTML(12)}</div>
+    ${ctlHTML(keys3())}</div>`;
+}
+function d2Item(it) {
+  const list = $("#d2list"), feed = $("#d2feed");
+  const pinned = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+  if (it.type === "line") appendTo(list, lineRow(it), true);
+  else if (it.type === "gap") appendTo(list, gapRow(it), true);
+  else if (it.type === "event") { if (!it.guest && it.kind !== "ai_in" && it.kind !== "caught_up") appendTo(list, evRow(it), true); }
+  else if (it.type === "card" && !it.guest && !it.held) {
+    let anchor = it.line != null ? $(`[data-line="${it.line}"]`, list) : it.ref ? $(`[data-say="${it.ref}"]`, list) : null;
+    const node = frag(`<div class="callout${it.line == null ? " reply" : ""}" data-v="${it.id}"><div class="bk" data-act="readcard" data-v="${it.id}">${cardHTML(it)}</div></div>`);
+    if (anchor) {
+      anchor.classList.add("prompted");
+      let after = anchor; while (after.nextElementSibling && after.nextElementSibling.classList.contains("callout")) after = after.nextElementSibling;
+      after.after(node);
+    } else list.append(node);
+    if (!S.ui.replay && !pinned) noteNewChip(node);
+  }
+  if (pinned) feed.scrollTop = feed.scrollHeight;
+}
+function noteNewChip(node) {
+  const feed = $("#d2feed");
+  const r = node.getBoundingClientRect(), f = feed.getBoundingClientRect();
+  if (r.bottom < f.top || r.top > f.bottom) { const chip = $("#newchip"); chip.hidden = false; chip.dataset.target = node.dataset.v; }
+}
+
+// ----- direction 3: ambient
+function d3HTML() {
+  return `<div class="col d3">
+    <div class="d3-top"><span data-v="realmcanon"></span><span><span data-v="clock"></span> ${TZ}</span></div>
+    <div class="d3-center" id="d3center">
+      <div class="mark" id="mark"></div>
+      <div class="d3-lines"><div class="main" id="d3main" data-v="state"></div>
+        <div><span class="sq live" data-sq></span><span data-v="input"></span> LIVE · LINK <span data-v="link" data-link></span></div>
+        <div><span data-v="spend"></span> SO FAR · <span data-v="cardsN"></span> CARDS · <span data-v="reqs"></span> REQUESTS</div></div>
+      <div class="d3-card" id="d3card" hidden></div>
+    </div>
+    <div class="d3-strip">${tlHTML(true)}<div class="tiles" id="d3tiles"><div class="empty">Cards rest here after they fade</div></div></div>
+    ${ctlHTML(`<div class="keys"><button class="btn bk" data-act="type3">Type</button><button class="btn bk" data-act="guest">Guest</button><button class="btn bk" data-act="inputs">Mic</button><button class="btn bk" data-act="log">Log</button><button class="btn bk" data-act="end" data-end>End</button></div>`)}
+  </div>`;
+}
+function buildMark() {
+  const m = $("#mark"); let h = "";
+  for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
+    const d = Math.abs(x) + Math.abs(y);
+    h += d <= 4 ? `<i data-d="${d}" ${d === 0 ? 'class="c"' : ""}></i>` : `<i class="blank"></i>`;
+  }
+  m.innerHTML = h;
+}
+function d3Item(it) {
+  if (it.type !== "card" || it.guest || it.held) return;
+  const tiles = $("#d3tiles");
+  const e = tiles.querySelector(".empty"); if (e) e.remove();
+  tiles.insertAdjacentHTML("beforeend", `<button class="tile bk${it.read ? "" : " unread"}" data-act="tile" data-v="${it.id}"><b>${KSHORT[it.kind]}</b>${hm(S.s.base + it.t)}</button>`);
+  tiles.scrollLeft = tiles.scrollWidth;
+  if (!it.read && !S.ui.replay) surface(it.id);
+}
+function surface(id) {
+  const s = S.s, c = s.feed.find((f) => f.id === id);
+  if (!c) return;
+  if (S.ui.d3 && S.ui.d3.id !== id) { const prev = s.feed.find((f) => f.id === S.ui.d3.id); if (prev) prev.read = true; }
+  S.ui.d3 = { id, t: s.t, real: performance.now(), fading: false };
+  const box = $("#d3card");
+  box.hidden = false; box.classList.remove("fade");
+  box.innerHTML = cardHTML(c).replace('<div class="cx">', '<div class="cx">') + `<div class="hint">TAP TO LET IT REST · IT FADES ON ITS OWN</div>`;
+  box.firstElementChild.append(box.lastElementChild);
+  box.dataset.act = "d3dismiss";
+  $$(".tile", $("#d3tiles")).forEach((t) => t.classList.toggle("sel", +t.dataset.v === id));
+}
+function d3Fade() {
+  if (!S.ui.d3 || S.ui.d3.fading) return;
+  const s = S.s, c = s.feed.find((f) => f.id === S.ui.d3.id);
+  S.ui.d3.fading = true;
+  if (c) c.read = true;
+  const box = $("#d3card"); box.classList.add("fade");
+  setTimeout(() => { if (S.ui.d3 && S.ui.d3.fading) { S.ui.d3 = null; box.hidden = true; $$(".tile").forEach((t) => t.classList.remove("sel")); } }, 700);
+  $$(".tile", $("#d3tiles")).forEach((t) => { if (c && +t.dataset.v === c.id) t.classList.remove("unread"); });
+}
+
+// ----- guest
+function guestHTML() {
+  return `<div class="col guest">
+    <div class="gband"><span>GUEST MODE</span><span>PUBLIC CANON</span></div>
+    <div class="sheetpage" style="flex:0 0 auto;padding-bottom:12px"><div class="titleblock"><div class="plac">GREGOROVICH · ATIN'S AGENT</div>
+      <h1>You're talking with GregorOvich.</h1>
+      <p>In guest mode it speaks in its public voice and holds nothing private about Atin. Nothing of his shows here. Ask it anything.</p></div></div>
+    <div class="g-log" id="glog"></div>
+    <div class="ctl">${sayHTML("Ask GregorOvich")}
+      <div class="keys" style="grid-template-columns:2fr 1fr"><button class="hold" id="holdBtn" data-hold="1"><span class="fill"></span><span>HOLD TO HAND BACK</span></button><button class="btn bk" data-act="ai" data-ai style="height:52px"><span data-v="aim"></span></button></div>
+    </div></div>`;
+}
+function guestItem(it) {
+  const log = $("#glog");
+  if (it.type === "event" && it.kind === "say" && it.guest) log.insertAdjacentHTML("beforeend", `<div class="g-you"><small>YOU · ${hms(S.s.base + it.t)}</small>${esc(it.detail)}</div>`);
+  if (it.type === "card" && it.guest) { log.insertAdjacentHTML("beforeend", cardHTML(Object.assign({}, it, { read: true, reply: null }))); }
+  log.scrollTop = log.scrollHeight;
+}
+
+// ----- digest
+function digestHTML() {
+  const realm = S.ui.dgTab;
+  const sessions = S.done.filter((s) => s.cfg.realm === realm);
+  let body = "";
+  if (!sessions.length) {
+    body = `<p class="help" style="margin-top:18px">No ${realm} sessions today.${realm === "company" ? " Company sessions write only to the company store; their digest stays there." : ""}</p>`;
+  }
+  let zones = { said: [], people: [], questions: [], follow: [], kept: [], gaps: [] };
+  for (const s of sessions) {
+    const d = s.sc.digest, b = s.base;
+    zones.said.push([hm(b + (s.consentAt ?? 0)), `<b>${esc(s.sc.title)}</b>, ${esc(s.sc.where)}.`]);
+    d.said.forEach((x) => zones.said.push(["", esc(x)]));
+    d.people.forEach(([n, x]) => zones.people.push(["", `<b>${esc(n)}</b>. ${esc(x)}`]));
+    const qcards = s.feed.filter((f) => f.type === "card" && f.kind === "question" && !f.guest);
+    qcards.forEach((c) => zones.questions.push([hm(b + c.t), esc(c.text)]));
+    d.questions.forEach((x) => zones.questions.push(["", esc(x)]));
+    d.follow.forEach((x) => zones.follow.push(["", esc(x)]));
+    s.feed.filter((f) => f.type === "card" && !f.guest && (f.kept || f.kind === "remember")).forEach((c) => zones.kept.push([hm(b + c.t), `<b>${KIND[c.kind].split(" ")[0]}</b> ${esc(c.text)}`]));
+    s.gaps.forEach((g) => zones.gaps.push([hm(b + g.from), `Off the record ${hms(b + g.from)} to ${hms(b + g.to)} (${mmss(g.to - g.from)}). Nothing was taken and nothing is guessed.`]));
+    s.drops.forEach((g) => zones.gaps.push([hm(b + g.from), `Link dropped ${hms(b + g.from)} to ${hms(b + g.to)}. The phone held the audio and resent it; nothing lost.`]));
+  }
+  const ul = (rows, empty) => rows.length ? `<ul>${rows.map(([t, x]) => `<li><span class="t">${t}</span><span>${x}</span></li>`).join("")}</ul>` : `<p class="help">${empty}</p>`;
+  if (sessions.length) {
+    body = `
+      <div class="zone"><b>A</b>What was said</div>${ul(zones.said)}
+      <div class="zone"><b>B</b>People met</div>${ul(zones.people)}
+      <div class="zone"><b>C</b>Questions worth chasing</div>${ul(zones.questions)}
+      <div class="zone"><b>D</b>Follow-ups</div>${ul(zones.follow)}
+      <div class="zone"><b>E</b>Kept and remembered</div>${ul(zones.kept, "Nothing kept.")}
+      <div class="zone"><b>F</b>Gaps</div>${ul(zones.gaps, "No gaps. Every second was heard.")}
+      <div class="zone"><b>G</b>Sessions</div>
+      <table><tr><th>START</th><th>END</th><th class="r">MIN</th><th class="r">CARDS</th><th class="r">REQ</th><th class="r">SPEND</th></tr>
+      ${sessions.map((s) => `<tr><td>${hm(s.base + (s.consentAt ?? 0))}</td><td>${hm(s.base + s.stopped)}</td><td class="r">${Math.round((s.stopped - (s.consentAt ?? 0)) / 60)}</td>
+        <td class="r">${s.feed.filter((f) => f.type === "card" && !f.guest).length}</td><td class="r">${s.reqs}</td><td class="r">$${s.spend.toFixed(3)}</td></tr>`).join("")}
+      </table>
+      <p class="help" style="margin-top:12px">A transcription service runs the full audio tonight for the diarized transcript. Copies verified in the archive.</p>`;
+  }
+  return `<div class="sheetpage dg">
+    <div class="titleblock"><div class="plac">03 / DIGEST · ${DAY} · ${TZ}</div><h1>The day, kept.</h1>
+      <p>One digest per realm. Company sessions never mix with personal memory.</p></div>
+    <div class="seg tabsrow"><button class="bk ${realm === "personal" ? "on" : ""}" data-act="dgtab" data-v="personal">Personal</button><button class="bk ${realm === "company" ? "on" : ""}" data-act="dgtab" data-v="company">Company</button></div>
+    ${body}</div>
+    <div class="foot"><button class="go bk primary" data-act="new">New session</button></div>`;
+}
+
+// ----- list helpers
+function frag(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+function appendTo(box, html, noScroll) {
+  if (!box) return;
+  const e = box.querySelector(":scope > .empty"); if (e) e.remove();
+  const sc = box.closest(".dr-body");
+  const pinned = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60;
+  box.append(frag(html));
+  if (sc && pinned && !noScroll) sc.scrollTop = sc.scrollHeight;
+}
+function prependTo(box, html) { if (!box) return; const e = box.querySelector(":scope > .empty"); if (e) e.remove(); box.prepend(frag(html)); }
+
+// ---------------------------------------------------------------- per-tick sync
+function sync(force) {
+  const k = layoutKey();
+  if (k !== S.ui.key && !force) { S.ui.key = k; mount(); return; }
+  S.ui.key = k;
+  const s = S.s;
+  // feed items into the mounted layout
+  if (s && S.screen === "live") {
+    const handler = S.guest ? guestItem : [null, d1Item, d2Item, d3Item][S.dir];
+    const first = S.ui.n === 0;
+    S.ui.replay = first;
+    while (S.ui.n < s.feed.length) { const it = s.feed[S.ui.n++]; handler(it); }
+    S.ui.replay = false;
+    if (first && S.dir === 2) { const f = $("#d2feed"); if (f) f.scrollTop = f.scrollHeight; }
+    if (first && S.dir === 3 && !S.guest && S.ui.d3) surface(S.ui.d3.id);
+  }
+  const lv = level();
+  if (s && S.screen === "live" && !S.guest) {
+    if (S.dir === 1) d1Stage();
+    if (S.dir === 2) { const now = $("#d2now"); if (now) now.classList.toggle("out", !!s.out); }
+    if (S.dir === 3) syncMark(lv);
+  }
+  // readouts
+  const v = vals();
+  $$("[data-v]", $("#phone")).forEach((el) => { const val = v[el.dataset.v]; if (val !== undefined && el.textContent !== val) el.textContent = val; });
+  $$("[data-link]").forEach((el) => el.classList.toggle("link-down", !!s && s.link !== "live"));
+  $$("[data-meter]").forEach((m) => {
+    const cells = m.children, n = Math.round(lv * cells.length);
+    for (let i = 0; i < cells.length; i++) { cells[i].className = i < n ? (i === n - 1 ? "hot" : "on") : ""; }
+  });
+  $$("[data-sq]").forEach((q) => { q.className = "sq " + (s && !s.out && s.consentAt !== null ? "live" : ""); });
+  $$("[data-ai]").forEach((b) => b.classList.toggle("out", !!(s && s.out)));
+  $$("[data-tl]").forEach((el) => s && drawTimeline(el));
+  $$('form[data-form="say"] input').forEach((i) => { const dis = !!(s && s.out); if (i.disabled !== dis) { i.disabled = dis; i.placeholder = dis ? "Off the record · nothing is sent" : (S.guest ? "Ask GregorOvich" : "Type to GregorOvich"); } });
+  // prototype bar
+  $("#playBtn").textContent = S.playing ? "❚❚" : "▶";
+  $("#speedBtn").textContent = S.speed + "×";
+  $$("#dirs button").forEach((b) => b.classList.toggle("on", +b.dataset.v === S.dir));
+  $("#ptime").textContent = s && !s.stopped ? (S.playing ? "SIM " : "PAUSED ") + mmss(s.t) : S.playing ? "SIM READY" : "SIM PAUSED";
+  if (S.ui.sheet === "log") { const box = $("#logsheet"); if (box && +box.dataset.n !== s.feed.length) renderSheet(); }
+}
+function syncMark(lv) {
+  const s = S.s, m = $("#mark"); if (!m) return;
+  m.classList.toggle("out", !!s.out);
+  const rt = performance.now() / 1000;
+  const breathing = !s.out && s.link === "live";
+  m.style.opacity = breathing ? (0.72 + 0.28 * (0.5 + 0.5 * Math.sin(rt * 2 * Math.PI / 6))).toFixed(3) : s.out ? "1" : "0.55";
+  const reach = s.out ? -1 : Math.round(lv * 4.6);
+  $$("i[data-d]", m).forEach((c) => {
+    const d = +c.dataset.d;
+    if (d === 0) { c.className = s.out ? "" : "c"; return; }
+    c.className = d <= reach ? "on" : "v";
+  });
+  $("#d3main").classList.toggle("out", !!s.out);
+  if (S.ui.d3 && !S.ui.d3.fading && s.t - S.ui.d3.t >= 50 && performance.now() - S.ui.d3.real > 9000) d3Fade();
+}
+
+// ---------------------------------------------------------------- sheets
+function renderSheet() {
+  const layer = $("#sheet"), k = S.ui.sheet;
+  layer.classList.toggle("on", !!k);
+  if (!k) { layer.innerHTML = ""; return; }
+  const s = S.s;
+  let h = "";
+  if (k === "inputs") {
+    const inputs = s ? s.cfg.inputs : S.setup.inputs, live = INPUTS.find((x) => inputs[x.k]);
+    h = `<div class="plac">MIC · ONE INPUT AT A TIME</div><h2>Which mic is live</h2>
+      <p>Unplug the puck (its battery died, say) and the lapel takes over; the switch is logged.</p>
+      ${INPUTS.map((x) => inRowHTML(x, inputs, live)).join("")}
+      <div class="row2"><span></span><button class="btn inv bk primary" data-act="sheetclose">Done</button></div>`;
+  } else if (k === "type3") {
+    h = `<div class="plac">TYPE TO THE AGENT</div><h2>Say something to GregorOvich</h2><p>The answer arrives as a card, a few seconds later.</p>${sayHTML("Try: who have I met?")}
+      <div class="row2"><span></span><button class="btn bk" data-act="sheetclose">Close</button></div>`;
+  } else if (k === "log") {
+    h = `<div class="plac">SESSION LOG · LOCAL TIME</div><h2>Events</h2><div class="list" id="logsheet" data-n="${s.feed.length}" style="padding:0">
+      ${s.feed.filter((f) => f.type === "event" && !f.guest).map(evRow).join("")}</div>
+      <div class="row2"><span></span><button class="btn bk" data-act="sheetclose">Close</button></div>`;
+  } else if (k === "end") {
+    h = `<div class="plac">END OF DAY</div><h2>End the session and write the digest?</h2>
+      <p>The session is finalized and kept whole. The digest gathers what was said, people met, questions worth chasing and follow-ups.</p>
+      <div class="row2"><button class="btn bk" data-act="sheetclose">Keep listening</button><button class="btn inv bk primary" data-act="endnow">End · write digest</button></div>`;
+  } else if (k === "menu") {
+    h = `<div class="plac">PROTOTYPE CONTROLS · NOT PART OF THE PRODUCT</div><h2>Simulation</h2>
+      <p>Time is simulated. Speed it up to see the quiet stretches pass; skip ahead to the next card.</p>
+      <div class="seg">${[1, 4, 16, 60].map((x) => `<button class="bk ${S.speed === x ? "on" : ""}" data-act="setspeed" data-v="${x}">${x}×</button>`).join("")}</div>
+      <div class="stack">
+        <button class="btn bk" data-act="nextcard" ${s && S.screen === "live" ? "" : "disabled"}>⏭ Skip to just before the next card</button>
+        <button class="btn bk" data-act="drop" ${s && S.screen === "live" && s.link === "live" ? "" : "disabled"}>Drop the link for 20 s (the phone holds the audio)</button>
+        <button class="btn bk" data-act="restart">Restart the prototype</button>
+        <button class="btn inv bk" data-act="sheetclose">Close</button></div>`;
+  }
+  layer.innerHTML = `<div class="scrim" data-act="sheetclose"></div><div class="sheet${k === "menu" ? " proto-sheet" : ""}">${h}</div>`;
+}
+function openSheet(k) { S.ui.sheet = k; renderSheet(); }
+
+// ---------------------------------------------------------------- actions
+function act(a, v, el) {
+  const s = S.s;
+  switch (a) {
+    case "dir": S.dir = +v; S.ui.d3 = null; break;
+    case "play": S.playing = !S.playing; break;
+    case "speed": S.speed = { 1: 4, 4: 16, 16: 60, 60: 1 }[S.speed]; break;
+    case "setspeed": S.speed = +v; renderSheet(); break;
+    case "menu": openSheet("menu"); break;
+    case "realm": S.setup.realm = v; break;
+    case "canon": S.setup.canon = v; break;
+    case "inrow": {
+      if (el.dataset.fixed) break;
+      const inputs = s && S.screen !== "setup" ? s.cfg.inputs : S.setup.inputs;
+      if (s && S.screen !== "setup") setInput(v, !inputs[v]); else inputs[v] = !inputs[v];
+      if (S.ui.sheet) renderSheet();
+      break;
+    }
+    case "start": {
+      if (!S.setup.realm) break;
+      S.s = newSession(); S.ui.d3 = null; S.ui.drawer = false;
+      ev("started", `${S.s.cfg.realm} · ${S.s.cfg.agent} · ${S.s.cfg.canon} canon · ${liveInput(S.s).n.toLowerCase()}`);
+      S.screen = S.s.cfg.realm === "company" ? "consent" : "live";
+      break;
+    }
+    case "consent": {
+      const note = ($("#consentNote") || {}).value || "";
+      s.consentAt = s.t; s.off = s.t;
+      ev("consent", note ? `tap · ${note}` : "tap · everyone present agreed");
+      S.screen = "live"; break;
+    }
+    case "cancel": S.s = null; S.screen = "setup"; break;
+    case "ai": toggleAi(); break;
+    case "drawer": S.ui.drawer = !S.ui.drawer; $("#drawer").hidden = !S.ui.drawer; if (S.ui.drawer) { const b = $("#drbody"); b.scrollTop = S.ui.tab === "tx" ? b.scrollHeight : 0; } break;
+    case "tab": S.ui.tab = v; $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+      ["tx", "cards", "log"].forEach((x) => { $("#d1" + x).hidden = x !== v; }); { const b = $("#drbody"); b.scrollTop = v === "cards" ? 0 : b.scrollHeight; } break;
+    case "done": case "keep": {
+      const c = s.feed.find((f) => f.id === +v); c.read = true; if (a === "keep") c.kept = true;
+      const inList = $(`#d1cards [data-card="${c.id}"]`); if (inList) inList.classList.remove("unread");
+      break;
+    }
+    case "readcard": { const c = s.feed.find((f) => f.id === +v); if (c) { c.read = true; const n = $(`[data-card="${c.id}"]`, el); if (n) n.classList.remove("unread"); } break; }
+    case "newchip": { const n = $(`.callout[data-v="${el.dataset.target}"]`, $("#d2list")); if (n) { n.scrollIntoView({ block: "center" }); act("readcard", el.dataset.target, n); } el.hidden = true; break; }
+    case "guest": S.guest = true; ev("guest_on", "public canon · Atin's cards held"); break;
+    case "inputs": openSheet("inputs"); break;
+    case "type3": openSheet("type3"); setTimeout(() => { const i = $("#sheet input"); if (i) i.focus(); }, 30); break;
+    case "log": openSheet("log"); break;
+    case "end": openSheet("end"); break;
+    case "endnow": stopSession(); S.ui.sheet = null; renderSheet(); break;
+    case "sheetclose": S.ui.sheet = null; renderSheet(); break;
+    case "tile": { const id = +v; if (S.ui.d3 && S.ui.d3.id === id) d3Fade(); else surface(id); break; }
+    case "d3dismiss": d3Fade(); break;
+    case "dgtab": S.ui.dgTab = v; break;
+    case "new": S.s = null; S.guest = false; S.screen = "setup"; S.setup.realm = "personal"; break;
+    case "nextcard": skipToNextCard(); S.ui.sheet = null; renderSheet(); break;
+    case "drop": if (s && s.link === "live") dropLink(s.t, 20); S.ui.sheet = null; renderSheet(); break;
+    case "restart": location.reload(); break;
+  }
+  sync();
+}
+function stopSession() {
+  const s = S.s;
+  if (s.out) toggleAi();
+  s.stopped = s.t; ev("stopped", `spend $${s.spend.toFixed(3)} · ${s.reqs} requests`);
+  S.done.push(s); S.ui.dgTab = s.cfg.realm; S.guest = false; S.screen = "digest";
+}
+function skipToNextCard() {
+  const s = S.s; if (!s || s.off === null) return;
+  let best = null;
+  s.sc.cards.forEach((c, k) => {
+    if (s.cs[k] !== 0) return;
+    const l = s.sc.L[c.after]; const due = s.off + l.end + l.lag + c.delay;
+    if (best === null || due < best) best = due;
+  });
+  const r = s.replies.length ? Math.min(...s.replies.map((x) => x.due)) : null;
+  if (r !== null && (best === null || r < best)) best = r;
+  if (best !== null && best - 2 > s.t) advance(best - 2 - s.t);
+}
+function handBack() {
+  const s = S.s;
+  const held = s.feed.filter((f) => f.type === "card" && f.held);
+  held.forEach((c) => { c.held = false; });
+  ev("guest_off", held.length ? `${held.length} card${held.length > 1 ? "s" : ""} held while away, shown now` : "nothing held");
+  S.guest = false; S.ui.d3 = null;
+  sync();
+}
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act]");
+  if (!el || el.disabled) return;
+  if (el.classList.contains("bk")) { el.classList.remove("wash"); void el.offsetWidth; el.classList.add("wash"); setTimeout(() => el.classList.remove("wash"), 360); }
+  act(el.dataset.act, el.dataset.v, el);
+});
+document.addEventListener("submit", (e) => {
+  const f = e.target.closest('form[data-form="say"]'); if (!f) return;
+  e.preventDefault();
+  const i = f.querySelector("input");
+  if (say(i.value, S.guest)) { i.value = ""; if (S.ui.sheet === "type3") { S.ui.sheet = null; renderSheet(); } }
+  sync();
+});
+// hold to hand back
+let holdTimer = null, holdStart = 0;
+document.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest("[data-hold]"); if (!b) return;
+  holdStart = performance.now();
+  const fill = b.querySelector(".fill");
+  const tick = () => {
+    const p = Math.min(1, (performance.now() - holdStart) / 1200);
+    fill.style.width = (p * 100) + "%";
+    if (p >= 1) { holdTimer = null; handBack(); return; }
+    holdTimer = requestAnimationFrame(tick);
+  };
+  holdTimer = requestAnimationFrame(tick);
+});
+const cancelHold = () => { if (holdTimer) { cancelAnimationFrame(holdTimer); holdTimer = null; const f = $("#holdBtn .fill"); if (f) f.style.width = "0"; } };
+document.addEventListener("pointerup", cancelHold);
+document.addEventListener("pointercancel", cancelHold);
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input")) return;
+  if (["1", "2", "3"].includes(e.key)) act("dir", e.key);
+  else if (e.key === " ") { e.preventDefault(); act("play"); }
+  else if (e.key === "n") act("nextcard");
+  else if (e.key === "Escape" && S.ui.sheet) act("sheetclose");
+});
+
+// ---------------------------------------------------------------- notes beside the phone (wide screens only)
+const NOTES = {
+  1: { name: "Card first", bet: "The glance is for the card. Everything else waits until asked for.",
+    how: ["The screen is quiet: time since the last card, how often the agent chose silence.", "A card arrives and owns the screen until Done or Keep.", "The transcript is a drawer you pull up, with the timeline and the log."],
+    risk: "A card that takes the whole screen asks for more attention than a card earns. Fine for a talk; loud in a client meeting." },
+  2: { name: "Transcript first", bet: "The glance is for context: a card only makes sense beside the words that prompted it.",
+    how: ["The transcript scrolls, a few seconds behind the room.", "A card attaches to the line that prompted it, by a leader, as a callout on a drawing.", "Gaps and dropouts sit in the stream where they happened."],
+    risk: "A wall of text invites reading the phone instead of the room. And a card lands above the newest line, so it can arrive out of view." },
+  3: { name: "Ambient", bet: "The glance is for reassurance: is it listening, which mic, whose realm. A card is an event.",
+    how: ["A presence mark that breathes with the room's level; the orange centre means recording.", "A card surfaces large, then fades into the strip after about a minute, or when tapped.", "Tap a tile to raise a card again."],
+    risk: "A card you missed is only a tile. If he looks away for the minute it is up, it is easy to never read it." },
+};
+function renderNotes() {
+  const n = NOTES[S.dir];
+  $("#notes").innerHTML = `
+    <div class="mono" style="font-size:10.5px;letter-spacing:.06em;color:var(--page-dim)">FAMILIAR · CLICKABLE PROTOTYPE · MOCK DATA</div>
+    <h2>${S.dir} · ${n.name}</h2><p>${n.bet}</p>
+    <h3>What it does</h3><ol>${n.how.map((x) => `<li>${x}</li>`).join("")}</ol>
+    <h3>Where it may fail</h3><p>${n.risk}</p>
+    <h3>Try</h3><ol>
+      <li>Start a personal session; watch a card arrive (or press <kbd>n</kbd> to skip ahead).</li>
+      <li>Press OFF THE RECORD, wait, press BACK ON THE RECORD: the gap shows in the timeline with its times.</li>
+      <li>Around 10:37 the link drops on its own: buffering, never lost.</li>
+      <li>Type a question; hand the phone to a guest; hold to hand it back.</li>
+      <li>End day for the digest. Then try a company session: consent first, public canon only.</li></ol>
+    <h3>Keys</h3><p><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> directions · <kbd>space</kbd> play or pause · <kbd>n</kbd> next card</p>
+    <p style="color:var(--page-dim);margin-top:18px">Everything here is invented: the talk, its speaker, the client, the cards. No real recordings, transcripts or canon.</p>`;
+}
+
+// ---------------------------------------------------------------- clock
+let last = performance.now();
+setInterval(() => {
+  const now = performance.now(), dt = Math.min(0.5, (now - last) / 1000); last = now;
+  if (S.playing && S.s && !S.s.stopped && (S.screen === "live" || S.screen === "consent")) advance(dt * S.speed);
+  sync();
+}, 100);
+mount();
+</script>
+</body>
+</html>
